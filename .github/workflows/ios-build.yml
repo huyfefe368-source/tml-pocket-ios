@@ -29,7 +29,7 @@ jobs:
     needs: portable
     # Build for iOS arm64 on an Intel host to avoid the arm64 runner queue.
     runs-on: macos-15-intel
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
@@ -43,6 +43,14 @@ jobs:
           cache: npm
           cache-dependency-path: ui/launcher/package-lock.json
       - run: npm --prefix ui/launcher ci && npm --prefix ui/launcher run build
+      - uses: actions/cache@v4
+        id: coreclr-overlay
+        with:
+          path: build/coreclr-overlay.tar.gz
+          key: coreclr-ios-arm64-v11.0.0-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('ios/scripts/build-coreclr-overlay.sh', 'ios/patches/coreclr-ios-signed-thunk-mapping.patch') }}
+      - name: Build CoreCLR iOS ARM64 overlay
+        if: steps.coreclr-overlay.outputs.cache-hit != 'true'
+        run: bash ios/scripts/build-coreclr-overlay.sh "$PWD/build/coreclr-overlay.tar.gz"
       - name: Build and verify device package
         shell: bash
         env:
@@ -50,6 +58,9 @@ jobs:
         run: |
           set -eo pipefail
           mkdir -p build/ios
+          export IOS_CORECLR_JIT_TARBALL="$PWD/build/coreclr-overlay.tar.gz"
+          IOS_JIT_SHA256="$(shasum -a 256 "$IOS_CORECLR_JIT_TARBALL" | awk '{ print $1 }')"
+          export IOS_JIT_SHA256
           (xcodebuild -version && bash ios/scripts/build-ipa.sh) 2>&1 | tee build/ios/build.log
       - uses: actions/upload-artifact@v4
         if: always()

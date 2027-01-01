@@ -1,0 +1,80 @@
+--- a/src/coreclr/minipal/Unix/doublemapping.cpp
++++ b/src/coreclr/minipal/Unix/doublemapping.cpp
+@@ -42,6 +42,10 @@
+ #ifdef TARGET_APPLE
+ 
+ #include <mach/mach.h>
++#ifdef TARGET_IOS
++#include <dlfcn.h>
++#include <mach-o/loader.h>
++#endif
+ 
+ #else // TARGET_APPLE
+ 
+@@ -536,6 +540,51 @@
+ #endif
+ }
+ 
++#ifdef TARGET_IOS
++// Use the installed image's signed, executable bytes. The following page remains
++// writable so the PC-relative thunks can read their per-instance data.
++static bool MapSignedThunkTemplate(vm_address_t destination, const void* source, size_t size)
++{
++    Dl_info info{};
++    if (!dladdr(source, &info) || !info.dli_fbase || !info.dli_fname)
++        return false;
++
++    const auto* header = static_cast<const mach_header_64*>(info.dli_fbase);
++    if (header->magic != MH_MAGIC_64)
++        return false;
++
++    // dladdr identifies the mapped Mach-O header. __TEXT contains that header
++    // and the page-aligned thunk templates in the thin iOS ARM64 dylib.
++    const uintptr_t offset = reinterpret_cast<uintptr_t>(source) - reinterpret_cast<uintptr_t>(header);
++    const auto* command = reinterpret_cast<const load_command*>(header + 1);
++    for (uint32_t i = 0; i < header->ncmds; ++i)
++    {
++        if (command->cmd == LC_SEGMENT_64)
++        {
++            const auto* segment = reinterpret_cast<const segment_command_64*>(command);
++            if (strcmp(segment->segname, "__TEXT") == 0 && segment->fileoff == 0 &&
++                (segment->initprot & VM_PROT_EXECUTE) && offset <= segment->filesize &&
++                size <= segment->filesize - offset)
++            {
++                int fd = open(info.dli_fname, O_RDONLY | O_CLOEXEC);
++                if (fd < 0)
++                    return false;
++
++                // The caller owns this range from vm_allocate. Map only the code page.
++                void* address = reinterpret_cast<void*>(destination);
++                void* mapped = mmap(address, size, PROT_READ | PROT_EXEC,
++                                    MAP_PRIVATE | MAP_FIXED, fd, static_cast<off_t>(offset));
++                close(fd);
++                return mapped == address;
++            }
++        }
++        command = reinterpret_cast<const load_command*>(
++            reinterpret_cast<const uint8_t*>(command) + command->cmdsize);
++    }
++    return false;
++}
++#endif
++
+ void* VMToOSInterface::AllocateThunksFromTemplate(void* pTemplate, size_t templateSize, void* pStartSpecification, void (*dataPageGenerator)(uint8_t* pageBase, size_t size))
+ {
+ #ifdef TARGET_APPLE
+@@ -568,7 +617,14 @@
+             mach_task_self(), (vm_address_t)pTemplate, FALSE, &prot, &max_prot, VM_INHERIT_SHARE);
+     } while (ret == KERN_ABORTED);
+ 
++#ifdef TARGET_IOS
++    // A successful vm_remap can still return a read-only view on iOS.
++    // Never return a thunk address that the CPU cannot execute.
++    if ((ret != KERN_SUCCESS || !(prot & VM_PROT_EXECUTE)) &&
++        !MapSignedThunkTemplate(addr, pTemplate, templateSize))
++#else
+     if (ret != KERN_SUCCESS)
++#endif
+     {
+         do
+         {
