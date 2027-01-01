@@ -214,6 +214,13 @@ bool ensure_coreclr_initialized(const std::string& app_bundle_dir, int interp_mo
     setenv("DOTNET_ReadyToRun", "0", 1);
     setenv("DOTNET_TieredCompilation", "0", 1);
     setenv("DOTNET_InterpMode", std::to_string(interp_mode).c_str(), 1);
+#if defined(__APPLE__)
+    const bool use_jit_thunks = interp_mode == 0 && tml_ios_is_jit_enabled() > 0;
+    setenv("TML_IOS_USE_JIT_THUNKS", use_jit_thunks ? "1" : "0", 1);
+    tml_pocket_managed_log(4, use_jit_thunks
+        ? "[iOS CoreCLR] Generating thunks with the CoreCLR JIT allocator"
+        : "[iOS CoreCLR] Using signed thunk templates");
+#endif
     if (interp_mode != 0) {
         setenv("TML_IOS_NOJIT", "1", 1);
     } else {

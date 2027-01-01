@@ -11,7 +11,21 @@
 
  #else // TARGET_APPLE
 
-@@ -536,6 +540,82 @@
+@@ -491,6 +495,13 @@
+ void* VMToOSInterface::CreateTemplate(void* pImageTemplate, size_t templateSize, void (*codePageGenerator)(uint8_t* pageBase, uint8_t* pageBaseRX, size_t size))
+ {
+ #ifdef TARGET_APPLE
++#if defined(TARGET_IOS) && defined(FEATURE_DYNAMIC_CODE_COMPILED)
++    // With JIT available, use the standard interleaved heap's code generator.
++    // Some iOS processes cannot execute aliases of the signed template pages.
++    const char* useJitThunks = getenv("TML_IOS_USE_JIT_THUNKS");
++    if (codePageGenerator && useJitThunks && strcmp(useJitThunks, "1") == 0)
++        return NULL;
++#endif
+     return pImageTemplate;
+ #elif defined(TARGET_X86)
+     return NULL; // X86 doesn't support high performance relative addressing, which makes the template system not work
+@@ -536,6 +547,89 @@
  #endif
  }
 
@@ -44,6 +58,13 @@
 +    }
 +    return executable;
 +}
++
++#ifdef FEATURE_DYNAMIC_CODE_COMPILED
++bool CheckIosJitThunkMapping(void* address, size_t size)
++{
++    return CheckThunkMapping(reinterpret_cast<vm_address_t>(address), size, "JIT heap", 0);
++}
++#endif
 +
 +// Use the installed image's signed, executable bytes. The following page remains
 +// writable so the PC-relative thunks can read their per-instance data.
@@ -94,7 +115,7 @@
  void* VMToOSInterface::AllocateThunksFromTemplate(void* pTemplate, size_t templateSize, void* pStartSpecification, void (*dataPageGenerator)(uint8_t* pageBase, size_t size))
  {
  #ifdef TARGET_APPLE
-@@ -568,7 +648,15 @@
+@@ -568,7 +662,15 @@
              mach_task_self(), (vm_address_t)pTemplate, FALSE, &prot, &max_prot, VM_INHERIT_SHARE);
      } while (ret == KERN_ABORTED);
 
@@ -110,3 +131,29 @@
      {
          do
          {
+--- a/src/coreclr/utilcode/interleavedloaderheap.cpp
++++ b/src/coreclr/utilcode/interleavedloaderheap.cpp
+@@ -99,6 +99,10 @@
+
+ #ifndef DACCESS_COMPILE
+
++#if defined(TARGET_IOS) && defined(FEATURE_DYNAMIC_CODE_COMPILED)
++bool CheckIosJitThunkMapping(void* address, size_t size);
++#endif
++
+ BOOL UnlockedInterleavedLoaderHeap::CommitPages(void* pData, size_t dwSizeToCommitPart)
+ {
+     _ASSERTE(m_pConfig->Template == NULL); // This path should only be used for LoaderHeaps which use the standard ExecutableAllocator functions
+@@ -124,6 +128,12 @@
+         {
+             return FALSE;
+         }
++#if defined(TARGET_IOS) && defined(FEATURE_DYNAMIC_CODE_COMPILED)
++        if (IsExecutable() && !CheckIosJitThunkMapping(pTemp, dwSizeToCommitPart))
++        {
++            return FALSE;
++        }
++#endif
+     }
+
+     _ASSERTE(dwSizeToCommitPart == GetStubCodePageSize());
