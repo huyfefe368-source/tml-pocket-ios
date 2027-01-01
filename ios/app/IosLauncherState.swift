@@ -76,8 +76,47 @@ final class IosLauncherState {
 
     // MARK: - Logging
 
+    private var launchLog: FileHandle?
+    private var launchLogURL: URL { docsDir.appendingPathComponent("launch.log") }
+    private var previousLogURL: URL { docsDir.appendingPathComponent("launch-previous.log") }
+
+    // Rotate only on a new runtime attempt. Reopening Diagnostics preserves the crash log.
+    private func beginLaunchLog() {
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
+        let header = "Build #\(build), iOS \(UIDevice.current.systemVersion), \(Date())\n"
+        stateQueue.sync {
+            try? launchLog?.close()
+            launchLog = nil
+            do {
+                if let last = try? Data(contentsOf: launchLogURL, options: .mappedIfSafe) {
+                    try last.suffix(512 * 1024).write(to: previousLogURL, options: .atomic)
+                }
+                try Data(header.utf8).write(to: launchLogURL, options: .atomic)
+                let file = try FileHandle(forWritingTo: launchLogURL)
+                try file.seekToEnd()
+                launchLog = file
+            } catch {
+                logLines.append("[ERR] Cannot open launch.log: \(error.localizedDescription)")
+            }
+        }
+    }
+
     func appendLog(_ line: String) {
         stateQueue.sync {
+            if let file = launchLog {
+                do {
+                    // Write directly before returning to CoreCLR, even on the main thread.
+                    let entry = "\(Date().timeIntervalSince1970) \(line.prefix(8192))\n"
+                    try file.write(contentsOf: Data(entry.utf8))
+                    if try file.offset() >= 512 * 1024 {
+                        try file.close()
+                        launchLog = nil
+                    }
+                } catch {
+                    launchLog = nil
+                    logLines.append("[ERR] Cannot write launch.log: \(error.localizedDescription)")
+                }
+            }
             logLines.append(line)
             if logLines.count > 500 {
                 logLines.removeFirst(logLines.count - 500)
@@ -109,6 +148,17 @@ final class IosLauncherState {
             usedMB
         )
         out += currentLogLines().joined(separator: "\n")
+        for url in [previousLogURL, launchLogURL] {
+            if let file = try? FileHandle(forReadingFrom: url) {
+                defer { try? file.close() }
+                if let size = try? file.seekToEnd() {
+                    try? file.seek(toOffset: size > 65536 ? size - 65536 : 0)
+                    if let data = try? file.read(upToCount: 65536) {
+                        out += "\n\n--- \(url.lastPathComponent) ---\n" + String(decoding: data, as: UTF8.self)
+                    }
+                }
+            }
+        }
         let runtimeLog = userdataDir.appendingPathComponent("dotnet-runtime.log")
         if let fileText = try? String(contentsOf: runtimeLog, encoding: .utf8), !fileText.isEmpty {
             out += "\n\n--- dotnet-runtime.log (tail) ---\n" + String(fileText.suffix(12000))
@@ -1068,6 +1118,7 @@ final class IosLauncherState {
 
     @discardableResult
     func applyRuntimeEnvironment() -> Int32 {
+        beginLaunchLog()
         let prefs = readPreferences()
         let runtimeMode = (prefs["iosRuntimeMode"] as? String) ?? "auto"
         let jitActive = tml_ios_is_jit_enabled() != 0

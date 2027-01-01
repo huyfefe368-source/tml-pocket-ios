@@ -234,7 +234,9 @@ bool ensure_coreclr_initialized(const std::string& app_bundle_dir, int interp_mo
     // Inform SDL3 that our UIKit AppDelegate owns main() before FNA initializes SDL.
     SDL_SetMainReady();
 
+    tml_pocket_managed_log(4, "[iOS CoreCLR] Loading framework dependencies");
     preload_framework_dylibs(frameworks_dir);
+    tml_pocket_managed_log(4, "[iOS CoreCLR] Loading libcoreclr.dylib");
 
     std::string coreclr_path = frameworks_dir + "/libcoreclr.dylib";
     g_coreclr_lib = dlopen(coreclr_path.c_str(), RTLD_NOW | RTLD_GLOBAL);
@@ -403,6 +405,7 @@ int execute_host(const std::string& app_bundle_dir, std::vector<const char*>& ar
 
     std::string host_dll = app_bundle_dir + "/launcher/MobileLauncher.Host.dll";
     unsigned int exit_code = 0;
+    tml_pocket_managed_log(4, "[iOS CoreCLR] Entering MobileLauncher.Host");
     int hr = g_execute_assembly(
         g_host_handle,
         g_domain_id,

@@ -2,20 +2,49 @@
 +++ b/src/coreclr/minipal/Unix/doublemapping.cpp
 @@ -42,6 +42,10 @@
  #ifdef TARGET_APPLE
- 
+
  #include <mach/mach.h>
 +#ifdef TARGET_IOS
 +#include <dlfcn.h>
 +#include <mach-o/loader.h>
 +#endif
- 
+
  #else // TARGET_APPLE
- 
-@@ -536,6 +540,51 @@
+
+@@ -536,6 +540,82 @@
  #endif
  }
- 
+
 +#ifdef TARGET_IOS
++// Inspect the installed mapping rather than relying on vm_remap's output flags.
++static bool CheckThunkMapping(vm_address_t address, size_t size, const char* stage, int result)
++{
++    vm_address_t start = address;
++    vm_size_t length = 0;
++    vm_region_basic_info_data_64_t info{};
++    mach_msg_type_number_t count = VM_REGION_BASIC_INFO_COUNT_64;
++    mach_port_t object = MACH_PORT_NULL;
++    kern_return_t query = vm_region_64(mach_task_self(), &start, &length, VM_REGION_BASIC_INFO_64,
++                                       reinterpret_cast<vm_region_info_t>(&info), &count, &object);
++    if (MACH_PORT_VALID(object))
++        mach_port_deallocate(mach_task_self(), object);
++
++    bool executable = query == KERN_SUCCESS && start <= address && length >= size &&
++                      address - start <= length - size && (info.protection & VM_PROT_EXECUTE);
++    using Log = void (*)(int, const char*);
++    static auto log = reinterpret_cast<Log>(dlsym(RTLD_DEFAULT, "tml_pocket_managed_log"));
++    static unsigned samples = 0;
++    if (log && (__atomic_fetch_add(&samples, 1u, __ATOMIC_RELAXED) < 16 || !executable))
++    {
++        char message[240];
++        snprintf(message, sizeof(message),
++                 "[CoreCLR thunk] %s result=%d query=%d size=%zu prot=%d max=%d executable=%d",
++                 stage, result, query, size, info.protection, info.max_protection, executable ? 1 : 0);
++        log(executable ? 4 : 6, message);
++    }
++    return executable;
++}
++
 +// Use the installed image's signed, executable bytes. The following page remains
 +// writable so the PC-relative thunks can read their per-instance data.
 +static bool MapSignedThunkTemplate(vm_address_t destination, const void* source, size_t size)
@@ -49,8 +78,10 @@
 +                void* address = reinterpret_cast<void*>(destination);
 +                void* mapped = mmap(address, size, PROT_READ | PROT_EXEC,
 +                                    MAP_PRIVATE | MAP_FIXED, fd, static_cast<off_t>(offset));
++                int error = mapped == MAP_FAILED ? errno : 0;
 +                close(fd);
-+                return mapped == address;
++                bool executable = CheckThunkMapping(destination, size, "signed mmap", error);
++                return mapped == address && executable;
 +            }
 +        }
 +        command = reinterpret_cast<const load_command*>(
@@ -63,14 +94,15 @@
  void* VMToOSInterface::AllocateThunksFromTemplate(void* pTemplate, size_t templateSize, void* pStartSpecification, void (*dataPageGenerator)(uint8_t* pageBase, size_t size))
  {
  #ifdef TARGET_APPLE
-@@ -568,7 +617,14 @@
+@@ -568,7 +648,15 @@
              mach_task_self(), (vm_address_t)pTemplate, FALSE, &prot, &max_prot, VM_INHERIT_SHARE);
      } while (ret == KERN_ABORTED);
- 
+
 +#ifdef TARGET_IOS
 +    // A successful vm_remap can still return a read-only view on iOS.
 +    // Never return a thunk address that the CPU cannot execute.
-+    if ((ret != KERN_SUCCESS || !(prot & VM_PROT_EXECUTE)) &&
++    bool executable = CheckThunkMapping(addr, templateSize, "vm_remap", ret);
++    if ((ret != KERN_SUCCESS || !executable) &&
 +        !MapSignedThunkTemplate(addr, pTemplate, templateSize))
 +#else
      if (ret != KERN_SUCCESS)
