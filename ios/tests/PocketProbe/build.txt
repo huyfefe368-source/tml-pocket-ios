@@ -1,0 +1,3 @@
+displayName = Pocket Probe
+author = Pocket Probe contributors
+version = 0.1

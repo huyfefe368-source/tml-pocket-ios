@@ -1,0 +1,24 @@
+# Handoff for the next session
+
+Based on Khuraie/tML-Pocket-iOS 95b4588539a7c7c7340cb49eb32fbea0e552aaa2. See BUILD_IOS.md and TEST_MATRIX.md.
+
+| Milestone | State | Where to resume |
+|---|---|---|
+| M0 | PASS for selection | UPSTREAM_AUDIT.md and THIRD_PARTY.md pin source comparisons. Full license clearance remains open. |
+| M1 | PARTIAL, iOS BLOCKED | ios/native, ios/app and IosSelfTest.cs. Portable SDL input/audio and MSL translation passed. Two-color backbuffer probe needs a device. |
+| M2 | PARTIAL, ARM64 NOT RUN | CoreCLR 11 Linux host, P/Invoke, dynamic IL, hook and restore passed. iOS runtime pack statically inspected. |
+| M3 | BLOCKED | IosGamePreflight.cs and ZIP staging guard official tML and GOG imports. No user PC assets. No Main invocation, menu, world or save results. |
+| M4 | PARTIAL | build/fixture/PocketProbe.tmod is a real PC fixture. TmodFile verification, DLL load and hook registration passed on Linux. In-game effect untested. |
+| M5 | PARTIAL | Swift staged mod import, metadata, trust warning, explicit profile paths and isolated clean launch implemented, uncompiled here. UI npm build passed. |
+| M6 | BLOCKED | .github/workflows/ios-build.yml is artifact-only. Check Actions for the latest package. Device validation pending. |
+
+## Reproduction
+
+Follow [BUILD_IOS.md](BUILD_IOS.md). See [Actions](https://github.com/huyfefe368-source/tml-pocket-ios/actions) for current build status.
+
+## Findings and blockers
+
+- Fixed double dlerror() consumption, post-init mode mismatch, misleading hook PASS, unsupported Modify no-op and mismatched tML save paths. Enabled one verified Cecil binder and incremented the cache version. The initial Linux shared SDL test hid TML symbols via a version script. The test links statically, with separate iOS export checks. SDL warns of unavailable ALSA development files. The audio test only opens a dummy device.
+- Initial missing references caused compile errors. Rebuilt from the pinned ZIP and fresh flat references. Concurrent reference extraction once caused a bus error in the desktop mod compiler. build-mod.sh now uses a separate extracted tree and passed on repeat. Never ship build/desktop.
+- bash ios/scripts/build-ipa.sh stops at line 16 with xcrun: command not found on Linux x86_64. Next run Verify iOS launcher on authorized macOS or use BUILD_IOS.md locally. Check Swift and device linker diagnostics first. Then run the self-test and preserve logs before attempting the offline game. Do not infer device support from Linux.
+- GOG-only baseline. No Steam verification, broad detour coverage, mod dependency resolution, tested profile recovery, or benchmark yet. Existing builds with both userdata roots need manual review before opening worlds. No account secrets required to run the portable suite.

@@ -1,0 +1,65 @@
+name: Verify iOS launcher
+on:
+  workflow_dispatch:
+  push:
+    paths: ['ios/**', 'managed/**', 'external/**', 'ui/launcher/**', '.github/workflows/ios-build.yml']
+permissions:
+  contents: read
+jobs:
+  portable:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.101
+      - run: bash ios/scripts/prepare-refs.sh
+      - run: bash ios/tests/run-linux.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PocketProbe-PC
+          path: build/fixture/PocketProbe.tmod
+          if-no-files-found: error
+  build-ios-ipa:
+    needs: portable
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.101'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: ui/launcher/package-lock.json
+      - run: npm --prefix ui/launcher ci && npm --prefix ui/launcher run build
+      - name: Build and verify device package
+        shell: bash
+        env:
+          IOS_BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          set -eo pipefail
+          mkdir -p build/ios
+          (xcodebuild -version && bash ios/scripts/build-ipa.sh) 2>&1 | tee build/ios/build.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-build-log
+          path: build/ios/build.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tMLPocket-device-adhoc
+          path: |
+            build/ios/tMLPocket-ios-unsigned.ipa
+            build/ios/manifest.json
+            build/ios/SHA256SUMS
+          if-no-files-found: error
