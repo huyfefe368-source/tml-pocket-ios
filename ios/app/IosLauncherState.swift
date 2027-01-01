@@ -721,11 +721,8 @@ final class IosLauncherState {
             try? "v2026.09.3.1".write(to: tmlDir.appendingPathComponent(".version"), atomically: true, encoding: .utf8)
         case "terraria-steam", "terraria-gog", "terraria":
             let url = urls[0]
-            guard kind != "terraria-steam" else {
-                throw ZipExtractor.ZipError.invalidArchive("Steam ownership verification is unavailable on iOS. Use a licensed GOG PC installation.")
-            }
-            let sourceTag = "gog"
-            let label = (kind == "terraria-gog") ? "Terraria (GOG)" : "Terraria Content"
+            let sourceTag = "local"
+            let label = "Terraria PC"
             try extractArchive(url, to: terrariaDir, mode: .terrariaContent, label: label, progress: progress)
             updatePreferences(["terrariaSource": sourceTag])
         case "texture":
@@ -837,7 +834,7 @@ final class IosLauncherState {
         if mode == .terrariaContent {
             let exe = staging.appendingPathComponent("Terraria.exe")
             guard fm.fileExists(atPath: exe.path) else {
-                throw ZipExtractor.ZipError.invalidArchive("Include the GOG PC Terraria.exe next to Content/ in the ZIP.")
+                throw ZipExtractor.ZipError.invalidArchive("Include the PC Terraria.exe next to Content/ in the ZIP.")
             }
             for name in ["Item_1", "Tiles_0", "SplashScreens/Splash_1"] {
                 let image = staging.appendingPathComponent("Content/Images/" + name + ".xnb")
@@ -850,13 +847,16 @@ final class IosLauncherState {
                 }
             }
             let digest = Insecure.MD5.hash(data: try Data(contentsOf: exe, options: .mappedIfSafe))
+            // Official tML v2026.09.3.1 InstallVerifier.CheckGoG accepts Steam and GOG hashes offline.
             let fingerprints = [
+                "890f5654041f09607d74596d46249000", "265a011c6b866292c444f12d20e2039a", "c3a110a86c5948a7beeb84e3f1a34149",
                 "efccd835e6b54697e05e8a4b72d935cd", "da2b740b4c6031df3a8b1f68b40cb82b",
                 "9db40ef7cd4b37794cfe29e8866bb6b4", "56d1bee030a5cc5a365574eaa0a79030",
                 "a2182f5036c7925ea68b3f04e0bb77a3", "ed920c5c5bcb4631afeb2061c0529d9b"
             ]
-            guard fingerprints.contains(digest.map { String(format: "%02x", $0) }.joined()) else {
-                throw ZipExtractor.ZipError.invalidArchive("Unrecognized GOG PC build. Use Terraria 1.4.4.9 or 1.4.5.8.")
+            let fingerprint = digest.map { String(format: "%02x", $0) }.joined()
+            guard fingerprints.contains(fingerprint) else {
+                throw ZipExtractor.ZipError.invalidArchive("Unknown Terraria.exe (MD5: \(fingerprint)). Use Steam or GOG 1.4.5.8, or GOG 1.4.4.9.")
             }
         } else if mode == .tmodloader {
             let dll = staging.appendingPathComponent("tModLoader.dll")

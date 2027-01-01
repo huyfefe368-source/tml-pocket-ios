@@ -195,7 +195,7 @@ final class LauncherViewController: UIViewController, UIDocumentPickerDelegate {
         filesStatusLabel.numberOfLines = 0
 
         let filesHint = UILabel()
-        filesHint.text = "Use official v2026.09.3.1 and a GOG PC ZIP containing Terraria.exe beside Content/."
+        filesHint.text = "Use official v2026.09.3.1 and a Steam or GOG PC ZIP containing Terraria.exe beside Content/."
         filesHint.font = .systemFont(ofSize: 12)
         filesHint.textColor = .secondaryLabel
         filesHint.numberOfLines = 0
@@ -519,7 +519,7 @@ final class LauncherViewController: UIViewController, UIDocumentPickerDelegate {
         }
 
         let url = urls[0]
-        let importKind = (kind == .tmodloader) ? "tml" : "terraria-gog"
+        let importKind = (kind == .tmodloader) ? "tml" : "terraria"
         let label = (kind == .tmodloader) ? "tModLoader" : "Terraria Content"
 
         busy = true

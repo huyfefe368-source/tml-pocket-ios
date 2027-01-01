@@ -27,7 +27,7 @@ export function useNativeActions(launcher: LauncherContextValue) {
   const tasks = () => openWorkspace('downloads');
   const versions = () => openWorkspace('resource-versions');
   const importFile = (
-    kind: 'terraria-steam' | 'terraria-gog' | 'tml' | 'mod' | 'texture' | 'patch' | 'pack',
+    kind: 'terraria' | 'terraria-steam' | 'terraria-gog' | 'tml' | 'mod' | 'texture' | 'patch' | 'pack',
   ) => {
     const isIos =
       (window as { LauncherNative?: { platform?: string } }).LauncherNative?.platform === 'ios';
@@ -94,9 +94,9 @@ export function useNativeActions(launcher: LauncherContextValue) {
   const importInfo = (kind: 'terraria' | 'tml' | 'mod' | 'patch' | 'pack') => {
     if (iosLauncher && kind === 'terraria') {
       openDialog({
-        title: 'Import Terraria PC · GOG',
-        description: 'Steam sign-in is unavailable on iOS. Choose a GOG ZIP containing Terraria.exe beside the Content folder.',
-        actions: <Button onClick={() => { closeDialog(false); importFile('terraria-gog'); }}>Import GOG ZIP</Button>,
+        title: 'Import Terraria PC · Steam / GOG',
+        description: 'Choose a ZIP with Terraria.exe and Content/ from your licensed PC installation (Steam or GOG 1.4.5.8).',
+        actions: <Button onClick={() => { closeDialog(false); importFile('terraria'); }}>Import PC ZIP</Button>,
       });
       return;
     }

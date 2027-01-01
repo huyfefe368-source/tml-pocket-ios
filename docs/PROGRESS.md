@@ -29,3 +29,6 @@ Build 1 put WKWebView under the status bar and overlaid the JIT button on Show d
 
 ## iOS local import
 Hide unsupported Steam login and mobile conversion in Games. Use GOG PC ZIP and the separate official tModLoader.zip. Steam authentication remains unavailable.
+
+## Steam PC local ZIP
+Supersedes the GOG-only UI above. Games > Terraria > Import PC ZIP takes Terraria.exe and Content/ at ZIP root from the same licensed PC install. Swift staging and managed preflight now also accept the three Steam 1.4.5.8 fingerprints from tModLoader v2026.09.3.1 patches/tModLoader/Terraria/ModLoader/Engine/InstallVerifier.cs (DetectPlatform and CheckGoG). Local import does not authenticate Steam or enable Workshop. Unknown builds report EXE MD5 for comparison with official releases. Retest with real PC files on iPhone, including launch and mod loading. Run 3 failed to acquire a hosted macOS runner.

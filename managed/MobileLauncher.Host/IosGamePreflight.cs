@@ -26,16 +26,17 @@ public static class IosGamePreflight
 
     public static void ValidateContent(string content)
     {
-        // Match upstream InstallVerifier's GOG fingerprints, never classify Steam as GOG.
+        // Official v2026.09.3.1 InstallVerifier.CheckGoG accepts both local builds.
         // MD5 here identifies a known desktop build, not an account or a signature.
         string exe = Path.Combine(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(content))!, "Terraria.exe");
-        if (!File.Exists(exe)) throw new InvalidDataException("Import the GOG Terraria.exe alongside Content/.");
+        if (!File.Exists(exe)) throw new InvalidDataException("Import Terraria.exe alongside Content/.");
         using var stream = File.OpenRead(exe);
         if (Convert.ToHexStringLower(MD5.HashData(stream)) is not (
+            "890f5654041f09607d74596d46249000" or "265a011c6b866292c444f12d20e2039a" or "c3a110a86c5948a7beeb84e3f1a34149" or
             "efccd835e6b54697e05e8a4b72d935cd" or "da2b740b4c6031df3a8b1f68b40cb82b" or
             "9db40ef7cd4b37794cfe29e8866bb6b4" or "56d1bee030a5cc5a365574eaa0a79030" or
             "a2182f5036c7925ea68b3f04e0bb77a3" or "ed920c5c5bcb4631afeb2061c0529d9b"))
-            throw new InvalidDataException("Unknown GOG Terraria executable. Steam verification is unavailable on iOS.");
+            throw new InvalidDataException("Unknown local Terraria.exe. Use Steam or GOG 1.4.5.8, or GOG 1.4.4.9.");
         ValidateImages(content);
     }
 

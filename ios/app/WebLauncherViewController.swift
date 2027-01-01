@@ -704,7 +704,7 @@ final class WebLauncherViewController: UIViewController, WKScriptMessageHandler,
             return
         }
         guard let contentDir = state.findTerrariaContent() else {
-            replyErr(id, message: "Terraria Content is missing. Import a GOG PC ZIP with Terraria.exe beside Content/.")
+            replyErr(id, message: "Terraria Content is missing. Import a Steam or GOG PC ZIP with Terraria.exe beside Content/.")
             return
         }
 
