@@ -1,3 +1,4 @@
+import { iosLauncher } from '../../../native/bridge';
 import {
   createContext,
   useCallback,
@@ -108,6 +109,7 @@ export function SteamProvider({ children }: { children: ReactNode }) {
       void loadDetails();
   }, [nativeMode, nativeWorkspace, loadDetails, details]);
   const refresh = useCallback(async () => {
+    if (iosLauncher) return;
     try {
       const result = await nativeRequest<{ steam?: SteamAccount }>('store.status');
       if (result.steam) setAccount(result.steam);
@@ -117,7 +119,7 @@ export function SteamProvider({ children }: { children: ReactNode }) {
     }
   }, []);
   useEffect(() => {
-    if (!nativeMode || !nativeWorkspace) return;
+    if (iosLauncher || !nativeMode || !nativeWorkspace) return;
     let disposed = false;
     let timer: ReturnType<typeof setTimeout>;
     const poll = async () => {

@@ -1,3 +1,4 @@
+import { iosLauncher } from '../native/bridge';
 import {
   createContext,
   useCallback,
@@ -128,6 +129,7 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
   const [browserLanguages, setBrowserLanguages] = useState(() => navigator.languages);
   const [nativeWorkspace, setNativeWorkspace] = useState<NativeWorkspace | null>(() => {
     const route = location.hash.split('/')[1] as NativeWorkspace;
+    if (iosLauncher && route?.startsWith('steam-')) return null;
     return nativeMode && Object.hasOwn(workspaceNames, route) ? route : null;
   });
   const workspaceReturn = useRef<NativeWorkspace | null>(null);

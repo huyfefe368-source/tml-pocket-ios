@@ -26,3 +26,6 @@ Follow [BUILD_IOS.md](BUILD_IOS.md). See [Actions](https://github.com/huyfefe368
 ## iPhone 11 Pro Max layout
 
 Build 1 put WKWebView under the status bar and overlaid the JIT button on Show downloads. WebLauncherViewController now reserves a separate diagnostics row inside the UIKit safe area and confines WKWebView to the remaining safe rectangle. Verify portrait, both landscape orientations and rotation on Downloads, Home and Mods. Check the back button, status bar, downloads toggle, JIT sheet and home indicator. The SDL game surface is unchanged. Hardware retest pending.
+
+## iOS local import
+Hide unsupported Steam login and mobile conversion in Games. Use GOG PC ZIP and the separate official tModLoader.zip. Steam authentication remains unavailable.

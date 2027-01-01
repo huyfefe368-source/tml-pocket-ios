@@ -1,3 +1,4 @@
+import { iosLauncher } from '../../native/bridge';
 import { gogCardDimensions } from './gog';
 import { releaseInfo, releaseChannel } from '../../domain/tml-release';
 import './terraria-library.css';
@@ -52,6 +53,7 @@ export function NativeGamesPage() {
     }
   };
   useEffect(() => {
+    if (iosLauncher) return;
     type Status = { phase: string; owned: boolean };
     let initial = true;
     const update = (account: Status) => setGogAccount(account);
@@ -66,7 +68,7 @@ export function NativeGamesPage() {
   const convertingPe = nativeState?.operation === 'terraria.mobile.convert' && nativeState.busy;
   const [peStatus, setPeStatus] = useState<'checking' | 'missing' | 'unsupported' | 'ready' | 'error'>('checking');
   useEffect(() => {
-    if (library !== 'terraria') return;
+    if (iosLauncher || library !== 'terraria') return;
     let generation = 0;
     const inspect = async () => {
       if (document.hidden) return;
@@ -175,7 +177,14 @@ export function NativeGamesPage() {
             <h2 id="terraria-library-title">{t('Terraria 游戏管理')}</h2>
           </div>
           <div className="native-versions version-list">
-            <div className="terraria-editions">
+            {iosLauncher ? (
+              <div className="native-stack">
+                <h3>Terraria PC · GOG</h3>
+                <p>Choose a ZIP containing Terraria.exe and the Content folder side by side. Steam sign-in is unavailable on iOS.</p>
+                <Button disabled={nativeState?.busy} onClick={() => importFile('terraria-gog')}>Import GOG ZIP</Button>
+                <p>For tModLoader, select the tModLoader tab and import the official v2026.09.3.1 tModLoader.zip.</p>
+              </div>
+            ) : <div className="terraria-editions">
               {editions.map(({ source, label }) => {
                 const installed = installedEditions.find(
                   (edition) => edition.source === source,
@@ -220,7 +229,7 @@ export function NativeGamesPage() {
                   </article>
                 );
               })}
-            </div>
+            </div>}
           </div>
         </section>
         <section

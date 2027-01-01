@@ -1,3 +1,4 @@
+import { iosLauncher } from '../../native/bridge';
 import { useEffect, useState } from 'react';
 import { Button } from '../../components/ui';
 import { useTranslation } from '../../i18n';
@@ -91,6 +92,14 @@ export function useNativeActions(launcher: LauncherContextValue) {
     });
   };
   const importInfo = (kind: 'terraria' | 'tml' | 'mod' | 'patch' | 'pack') => {
+    if (iosLauncher && kind === 'terraria') {
+      openDialog({
+        title: 'Import Terraria PC · GOG',
+        description: 'Steam sign-in is unavailable on iOS. Choose a GOG ZIP containing Terraria.exe beside the Content folder.',
+        actions: <Button onClick={() => { closeDialog(false); importFile('terraria-gog'); }}>Import GOG ZIP</Button>,
+      });
+      return;
+    }
     if (kind !== 'terraria') {
       importFile(kind);
       return;
@@ -119,7 +128,7 @@ export function useNativeActions(launcher: LauncherContextValue) {
     });
   };
   const accounts = (platform: 'steam' | 'gog') =>
-    platform === 'steam'
+    iosLauncher ? importInfo('terraria') : platform === 'steam'
       ? openSteam()
       : openDialog({
           title: t('GOG 登录与下载'),

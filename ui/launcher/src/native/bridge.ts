@@ -1,6 +1,7 @@
 import type { NativeSnapshot } from './models';
 
 interface NativePort {
+  platform?: string;
   postMessage(message: string): void;
   onmessage: ((event: { data: string }) => void) | null;
 }
@@ -10,6 +11,7 @@ declare global {
   }
 }
 
+export const iosLauncher = window.LauncherNative?.platform === 'ios';
 export const nativeMode = typeof window.LauncherNative?.postMessage === 'function';
 const waiting = new Map<
   string,
