@@ -40,3 +40,5 @@ da3994a passed local Linux CoreCLR / PocketProbe. Follow-up narrows the iOS-only
 
 ## IPA build runner
 Build 5 passed the Linux tests. GitHub cancelled its macOS job before checkout because it could not allocate a hosted ARM64 runner. Use the macos-15-intel runner for IPA packaging. build-ipa.sh explicitly targets iOS ARM64 in CMake and Swift and validates the packaged Mach-O files.
+
+Build 6 (d2f9c91, Actions run 53165245603) passed both Linux and macOS Intel jobs. Downloaded tMLPocket-ios-unsigned.ipa from Actions. SHA-256 and ZIP checks passed, CFBundleVersion is 6, and the manifest lists 14 ARM64 Mach-O files. VPS artifact 056cd74581474192. Device installation and Steam 1.4.5.8 import remain untested.
