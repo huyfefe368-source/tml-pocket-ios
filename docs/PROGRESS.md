@@ -32,3 +32,5 @@ Hide unsupported Steam login and mobile conversion in Games. Use GOG PC ZIP and 
 
 ## Steam PC local ZIP
 Supersedes the GOG-only UI above. Games > Terraria > Import PC ZIP takes Terraria.exe and Content/ at ZIP root from the same licensed PC install. Swift staging and managed preflight now also accept the three Steam 1.4.5.8 fingerprints from tModLoader v2026.09.3.1 patches/tModLoader/Terraria/ModLoader/Engine/InstallVerifier.cs (DetectPlatform and CheckGoG). Local import does not authenticate Steam or enable Workshop. Unknown builds report EXE MD5 for comparison with official releases. Retest with real PC files on iPhone, including launch and mod loading. Run 3 failed to acquire a hosted macOS runner.
+
+da3994a passed local Linux CoreCLR / PocketProbe. Follow-up narrows the iOS-only file kind before the Android picker after TS2322. Compare the Windows EXE MD5 against 890f5654041f09607d74596d46249000 for Steam 1.4.5.8.

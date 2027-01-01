@@ -84,6 +84,7 @@ export function useNativeActions(launcher: LauncherContextValue) {
         .catch(showImportError);
       return;
     }
+    if (kind === 'terraria') return; // Local PC ZIP is handled by the iOS picker only.
     browse({
       kind,
       choose: (files) => nativeRequest('import', { kind, files }),
