@@ -37,3 +37,6 @@ da3994a passed local Linux CoreCLR / PocketProbe. Follow-up narrows the iOS-only
 
 ## Version compatibility follow-up
 0d98268 (Actions 53162911897) passed local npm run build, Linux host tests and a comparison of all six official 1.4.5.8 fingerprints in both validators. Steam 1.4.6.2 remains unsupported. Checked upstream InstallVerifier in stable v2026.10.3.1 and preview v2026.11.2.1, both specify 1.4.5.8. Recheck official manifests before extending support, then test the matching Content on hardware. Steam sign-in is unavailable on iOS. Do not mix EXE and Content versions.
+
+## IPA build runner
+Build 5 passed the Linux tests. GitHub cancelled its macOS job before checkout because it could not allocate a hosted ARM64 runner. Use the macos-15-intel runner for IPA packaging. build-ipa.sh explicitly targets iOS ARM64 in CMake and Swift and validates the packaged Mach-O files.

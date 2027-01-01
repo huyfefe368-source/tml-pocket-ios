@@ -27,7 +27,8 @@ jobs:
           if-no-files-found: error
   build-ios-ipa:
     needs: portable
-    runs-on: macos-15
+    # Build for iOS arm64 on an Intel host to avoid the arm64 runner queue.
+    runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
