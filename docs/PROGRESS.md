@@ -22,3 +22,7 @@ Follow [BUILD_IOS.md](BUILD_IOS.md). See [Actions](https://github.com/huyfefe368
 - Initial missing references caused compile errors. Rebuilt from the pinned ZIP and fresh flat references. Concurrent reference extraction once caused a bus error in the desktop mod compiler. build-mod.sh now uses a separate extracted tree and passed on repeat. Never ship build/desktop.
 - bash ios/scripts/build-ipa.sh stops at line 16 with xcrun: command not found on Linux x86_64. Next run Verify iOS launcher on authorized macOS or use BUILD_IOS.md locally. Check Swift and device linker diagnostics first. Then run the self-test and preserve logs before attempting the offline game. Do not infer device support from Linux.
 - GOG-only baseline. No Steam verification, broad detour coverage, mod dependency resolution, tested profile recovery, or benchmark yet. Existing builds with both userdata roots need manual review before opening worlds. No account secrets required to run the portable suite.
+
+## iPhone 11 Pro Max layout
+
+Build 1 put WKWebView under the status bar and overlaid the JIT button on Show downloads. WebLauncherViewController now reserves a separate diagnostics row inside the UIKit safe area and confines WKWebView to the remaining safe rectangle. Verify portrait, both landscape orientations and rotation on Downloads, Home and Mods. Check the back button, status bar, downloads toggle, JIT sheet and home indicator. The SDL game surface is unchanged. Hardware retest pending.

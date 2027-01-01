@@ -132,7 +132,7 @@ private final class BundleUiSchemeHandler: NSObject, WKURLSchemeHandler {
 }
 
 /// Milestone 2 iOS Launcher hosting the full React `ui/launcher` bundle inside `WKWebView`,
-/// bridged 1:1 to `window.LauncherNative` with a floating JIT/Diagnostics sheet pill.
+/// bridged 1:1 to `window.LauncherNative` with a dedicated JIT/Diagnostics row.
 final class WebLauncherViewController: UIViewController, WKScriptMessageHandler, WKNavigationDelegate, UIDocumentPickerDelegate, UIAdaptivePresentationControllerDelegate {
     private static let scheme = "tmlpocket"
 
@@ -218,11 +218,13 @@ final class WebLauncherViewController: UIViewController, WKScriptMessageHandler,
         wv.backgroundColor = .clear
         wv.scrollView.contentInsetAdjustmentBehavior = .never
         view.addSubview(wv)
+        // UIKit owns the safe area. Keep the web viewport inside it on rotation,
+        // including landscape cutouts, and reserve the diagnostics row below.
+        let safe = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
-            wv.topAnchor.constraint(equalTo: view.topAnchor),
-            wv.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            wv.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            wv.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+            wv.leadingAnchor.constraint(equalTo: safe.leadingAnchor),
+            wv.trailingAnchor.constraint(equalTo: safe.trailingAnchor),
+            wv.bottomAnchor.constraint(equalTo: safe.bottomAnchor)
         ])
         self.webView = wv
     }
@@ -237,10 +239,26 @@ final class WebLauncherViewController: UIViewController, WKScriptMessageHandler,
         toolsPill.layer.borderWidth = 1
         toolsPill.addTarget(self, action: #selector(openNativeTools), for: .touchUpInside)
 
+        let brand = UILabel()
+        brand.translatesAutoresizingMaskIntoConstraints = false
+        brand.text = "tML Pocket"
+        brand.font = .preferredFont(forTextStyle: .subheadline)
+        brand.adjustsFontForContentSizeCategory = true
+        brand.textColor = .secondaryLabel
+        brand.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        view.addSubview(brand)
         view.addSubview(toolsPill)
+        toolsPill.accessibilityHint = "Open runtime diagnostics and import tools"
+        let safe = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
-            toolsPill.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 6),
-            toolsPill.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -10)
+            toolsPill.topAnchor.constraint(equalTo: safe.topAnchor, constant: 2),
+            toolsPill.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -10),
+            toolsPill.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
+            brand.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 16),
+            brand.trailingAnchor.constraint(lessThanOrEqualTo: toolsPill.leadingAnchor, constant: -8),
+            brand.centerYAnchor.constraint(equalTo: toolsPill.centerYAnchor),
+            brand.heightAnchor.constraint(lessThanOrEqualTo: toolsPill.heightAnchor),
+            webView.topAnchor.constraint(equalTo: toolsPill.bottomAnchor, constant: 2)
         ])
         refreshToolsPill()
     }
