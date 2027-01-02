@@ -100,3 +100,7 @@ Next device verification must capture a fresh launch.log and, if the process ter
 - Log UIKit keyboard notifications and SDL text-input start/stop without capturing text. The pinned SDL Metal patch logs first drawable request separately from the drawable's presented callback; neither implies successful gameplay.
 - PASS: Linux `bash ios/tests/run-linux.sh`, including native input/audio/MSL, CoreCLR host, warm launch, Cecil and PocketProbe registration. The SDL patch applied twice with identical output in a focused check. `git diff --check` passed.
 - NOT RUN: Xcode compilation, new IPA, device launch, visible game frame, world/save/reopen and in-game mod hook. The orientation race is a hypothesis, not a confirmed cause. Build on macOS and compare fresh logs on the device before calling this fixed.
+
+#### Build 17 CI evidence
+
+Commit 1711718 passed portable Linux tests and macOS device packaging in [Actions run 53301816356](https://github.com/huyfefe368-source/tml-pocket-ios/actions/runs/53301816356). The downloaded ad-hoc IPA has CFBundleVersion 17 and SHA-256 c0729145ed87af02d2781c5f4520530ac1de7f750b10ab468c8cae4ca45f1d30; ZIP integrity and checksum verified. Device retest is pending. This is not proof of visible gameplay or native JIT.
