@@ -58,3 +58,8 @@ Build 9 passed Linux tests but failed to link the iOS CoreCLR overlay. The runti
 
 ## Build 10 device follow-up
 On iOS 18.6.2 the JIT heap reported prot=3 max=7 before code generation. The premature execute check aborted CoreCLR startup with 0x8007000E. Commit the code page RW, generate the immutable thunks, flush the instruction cache, close the writer, then request RX and verify the actual mapping. The adjacent data page stays writable. Patch application passed on the pinned runtime. A Linux probe of the finalizer with a Linux mapping query confirmed RX code, writable adjacent data and rejection of an invalid protection request. Device retest pending. Look for JIT heap RX result=0 and executable=1, then coreclr_initialize succeeded.
+
+## Build 11 device follow-up
+The iOS 18.6.2 launch log stops after two successful JIT thunk RX checks (prot=5, executable=1). No return from coreclr_initialize was recorded. The earlier 0x8007000E is absent. The fault location is unknown without a matching crash report.
+
+Auto now detects an interrupted Auto JIT initialization after RX and tries DOTNET_InterpMode=3 on the next debugger-enabled launch. This keeps generated entry thunks while interpreting managed code with limited mod hooks. The recovery marker applies within the same build. Explicit RyuJIT and Interpreter choices remain available. Closing Diagnostics saves preferences without rotating the logs. Linux run-linux.sh passed including missing interpreter handling, host mode reset, loading tModLoader and PocketProbe hook registration. Device test pending. Keep JIT active, run Runtime & Metal Self-Test with Interpreter, and check for getJit resolved then coreclr_initialize succeeded. Collect the matching iOS .ips and launch.log if interrupted.

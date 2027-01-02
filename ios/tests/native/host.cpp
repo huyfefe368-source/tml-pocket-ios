@@ -20,8 +20,14 @@ int main(int argc, char** argv) {
     setenv("TML_IOS_REQUIRE_JIT", "1", 1);
     if (check_runtime_mode(resolve_effective_interp_mode(bundle, 0))) return 3;
     unsetenv("TML_IOS_REQUIRE_JIT");
+    // This desktop fixture deliberately has no iOS interpreter dylib.
+    if (ensure_coreclr_initialized(bundle, 3) ||
+        !strstr(tml_ios_last_error(), "Cannot load CoreCLR interpreter") ||
+        !getenv("TML_IOS_NOJIT") || strcmp(getenv("DOTNET_InterpMode"), "3")) return 10;
     if (ensure_coreclr_initialized(bundle, 0) ||
         !strstr(tml_ios_last_error(), "dlopen(libcoreclr.dylib) failed")) return 4;
+    if (getenv("TML_IOS_NOJIT") || strcmp(getenv("DOTNET_InterpMode"), "0")) return 11;
+    puts("PASS missing interpreter diagnostic and reset to RyuJIT");
     fs::create_symlink(argv[2], bundle + "/Frameworks/libcoreclr.dylib");
     if (!ensure_coreclr_initialized(bundle, 0)) return 5;
     if (check_runtime_mode(3) || !check_runtime_mode(0)) return 6;

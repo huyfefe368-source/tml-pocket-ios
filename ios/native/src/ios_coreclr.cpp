@@ -142,7 +142,7 @@ int resolve_effective_interp_mode(const std::string& app_bundle_dir, int request
     return 0;
 }
 
-void preload_framework_dylibs(const std::string& frameworks_dir) {
+bool preload_framework_dylibs(const std::string& frameworks_dir, int interp_mode) {
     const char* libs[] = {
         "libSystem.Native.dylib",
         "libSystem.Globalization.Native.dylib",
@@ -163,12 +163,21 @@ void preload_framework_dylibs(const std::string& frameworks_dir) {
             std::string rpath = std::string("@rpath/") + name;
             handle = dlopen(rpath.c_str(), RTLD_NOW | RTLD_GLOBAL);
         }
+        if (interp_mode != 0 && std::strcmp(name, "libclrinterpreter.dylib") == 0) {
+            if (!handle || !dlsym(handle, "getJit")) {
+                const char* detail = dlerror();
+                set_error(std::string("Cannot load CoreCLR interpreter: ") + (detail ? detail : "missing getJit"));
+                return false;
+            }
+            tml_pocket_managed_log(4, "[iOS CoreCLR] Interpreter loaded, getJit resolved");
+        }
         if (!handle) {
             const char* detail = dlerror();
             std::string msg = std::string("[iOS CoreCLR] Optional preload note for ") + name + ": " + (detail ? detail : "not found");
             tml_pocket_managed_log(4, msg.c_str());
         }
     }
+    return true;
 }
 
 bool use_cecil_patcher(int interp_mode) {
@@ -215,7 +224,9 @@ bool ensure_coreclr_initialized(const std::string& app_bundle_dir, int interp_mo
     setenv("DOTNET_TieredCompilation", "0", 1);
     setenv("DOTNET_InterpMode", std::to_string(interp_mode).c_str(), 1);
 #if defined(__APPLE__)
-    const bool use_jit_thunks = interp_mode == 0 && tml_ios_is_jit_enabled() > 0;
+    // Even interpreted methods need native entry thunks. Their allocator depends
+    // on the process capability, independently of the managed execution mode.
+    const bool use_jit_thunks = tml_ios_is_jit_enabled() > 0;
     setenv("TML_IOS_USE_JIT_THUNKS", use_jit_thunks ? "1" : "0", 1);
     tml_pocket_managed_log(4, use_jit_thunks
         ? "[iOS CoreCLR] Generating thunks with the CoreCLR JIT allocator"
@@ -242,7 +253,7 @@ bool ensure_coreclr_initialized(const std::string& app_bundle_dir, int interp_mo
     SDL_SetMainReady();
 
     tml_pocket_managed_log(4, "[iOS CoreCLR] Loading framework dependencies");
-    preload_framework_dylibs(frameworks_dir);
+    if (!preload_framework_dylibs(frameworks_dir, interp_mode)) return false;
     tml_pocket_managed_log(4, "[iOS CoreCLR] Loading libcoreclr.dylib");
 
     std::string coreclr_path = frameworks_dir + "/libcoreclr.dylib";

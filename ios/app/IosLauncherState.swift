@@ -80,6 +80,27 @@ final class IosLauncherState {
     private var launchLogURL: URL { docsDir.appendingPathComponent("launch.log") }
     private var previousLogURL: URL { docsDir.appendingPathComponent("launch-previous.log") }
 
+    // Decide once before rotation. Self-test and game must share the same CoreCLR mode.
+    private lazy var recoverAutoStartup: Bool = {
+        guard let file = try? FileHandle(forReadingFrom: self.launchLogURL) else { return false }
+        defer { try? file.close() }
+        guard let data = try? file.read(upToCount: 512 * 1024) else { return false }
+        let last = String(decoding: data, as: UTF8.self)
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
+        // Keep a successful fallback across restarts of this IPA. A new build can retry JIT.
+        if last.hasPrefix("Build #\(build),") && last.contains("[Launcher] Auto recovery:") {
+            return true
+        }
+        guard last.contains("[Launcher] Env: mode=auto, interp=0,"),
+              let start = last.range(of: "[iOS CoreCLR] Initializing CoreCLR (interp_mode=0, jit=1,")
+        else { return false }
+        let startup = last[start.upperBound...]
+        return startup.contains("[CoreCLR thunk] JIT heap RX result=0 query=0")
+            && startup.contains("executable=1")
+            && !startup.contains("coreclr_initialize ")
+            && !startup.contains("exited ")
+    }()
+
     // Rotate only on a new runtime attempt. Reopening Diagnostics preserves the crash log.
     private func beginLaunchLog() {
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
@@ -1118,18 +1139,14 @@ final class IosLauncherState {
 
     @discardableResult
     func applyRuntimeEnvironment() -> Int32 {
-        beginLaunchLog()
         let prefs = readPreferences()
         let runtimeMode = (prefs["iosRuntimeMode"] as? String) ?? "auto"
         let jitActive = tml_ios_is_jit_enabled() != 0
-        let interpMode: Int32
-        switch runtimeMode {
-        case "interpreter":
-            interpMode = 3
-        case "jit":
-            interpMode = jitActive ? 0 : 3
-        default: // "auto" — automatically use RyuJIT whenever StikDebug/TrollStore JIT is active.
-            interpMode = jitActive ? 0 : 3
+        let recovering = runtimeMode == "auto" && jitActive && recoverAutoStartup
+        let interpMode: Int32 = !jitActive || runtimeMode == "interpreter" || recovering ? 3 : 0
+        beginLaunchLog()
+        if recovering {
+            appendLog("[Launcher] Auto recovery: previous JIT initialization interrupted. Using interpreter with limited mod hooks. Select RyuJIT to retry.")
         }
         setenv("TML_IOS_LEGACY_PROFILE", saveDir == userdataDir ? "0" : "1", 1)
         setenv("TML_IOS_REQUIRE_JIT", runtimeMode == "jit" ? "1" : "0", 1)

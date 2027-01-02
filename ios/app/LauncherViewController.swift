@@ -60,7 +60,7 @@ final class LauncherViewController: UIViewController, UIDocumentPickerDelegate {
 
     private let jitBadge = UILabel()
     private let infoLabel = UILabel()
-    private let modeControl = UISegmentedControl(items: ["Auto (JIT)", "RyuJIT", "No-JIT"])
+    private let modeControl = UISegmentedControl(items: ["Auto", "RyuJIT", "Interpreter"])
     private let runtimeLockHint = UILabel()
     private let perfControl = UISegmentedControl(items: ["Perf: Auto", "Perf: Low-RAM", "Perf: Off"])
     private let scaleControl = UISegmentedControl(items: ["Scale: 100%", "Scale: 80%", "Scale: 65%"])
@@ -335,7 +335,7 @@ final class LauncherViewController: UIViewController, UIDocumentPickerDelegate {
     }
 
     @objc private func dismissSheet() {
-        _ = applyRuntimeToggles()
+        saveRuntimeToggles()
         dismiss(animated: true) { [weak self] in
             self?.onDismiss?()
         }
@@ -373,7 +373,7 @@ final class LauncherViewController: UIViewController, UIDocumentPickerDelegate {
         return sharedState.countInstalledMods()
     }
 
-    private func applyRuntimeToggles() -> Int32 {
+    private func saveRuntimeToggles() {
         let runtimeMode: String
         switch modeControl.selectedSegmentIndex {
         case 1: runtimeMode = "jit"
@@ -408,7 +408,6 @@ final class LauncherViewController: UIViewController, UIDocumentPickerDelegate {
             "managedMemoryMode": memMode,
             "enabledPatches": Array(patchIds).sorted()
         ])
-        return sharedState.applyRuntimeEnvironment()
     }
 
     @objc private func runSelfTest() {
@@ -417,7 +416,8 @@ final class LauncherViewController: UIViewController, UIDocumentPickerDelegate {
         selfTestButton.isEnabled = false
         launchButton.isEnabled = false
 
-        let interpMode = applyRuntimeToggles()
+        saveRuntimeToggles()
+        let interpMode = sharedState.applyRuntimeEnvironment()
         let bundlePath = Bundle.main.bundlePath
         let docsPath = docsDir.path
         let cachePath = cacheDir.path
@@ -451,12 +451,13 @@ final class LauncherViewController: UIViewController, UIDocumentPickerDelegate {
         selfTestButton.isEnabled = false
         launchButton.isEnabled = false
 
-        let interpMode = applyRuntimeToggles()
+        saveRuntimeToggles()
+        let interpMode = sharedState.applyRuntimeEnvironment()
         let bundlePath = Bundle.main.bundlePath
         let docsPath = docsDir.path
         let cachePath = cacheDir.path
 
-        updateStartupOverlay(title: "Launching tModLoader", detail: "Initializing CoreCLR & Metal...", progress: -1)
+        updateStartupOverlay(title: "Launching tModLoader", detail: interpMode == 3 ? "CoreCLR interpreter · Limited mod hooks" : "Initializing CoreCLR & Metal...", progress: -1)
         appendLog("[Launcher] Launching \(tmlDll.path) with Content=\(contentDir.path)")
 
         Timer.scheduledTimer(withTimeInterval: 0.1, repeats: false) { [weak self] _ in
