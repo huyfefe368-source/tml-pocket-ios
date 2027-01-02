@@ -18,6 +18,11 @@ IOS_SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
 echo "=== [1/6] Fetching .NET iOS ARM64 CoreCLR runtime ==="
 bash ios/scripts/fetch-ios-runtime.sh "${RUNTIME_STAGE}"
 
+INTERP_STAGE="$REPO_ROOT/build/coreclr-interpreter"
+if [[ ! -s "$INTERP_STAGE/libcoreclr-interp.dylib" || ! -s "$INTERP_STAGE/System.Private.CoreLib.dll" ]]; then
+    bash ios/scripts/build-coreclr-interpreter.sh "$INTERP_STAGE"
+fi
+
 echo "=== [2/6] Building managed assemblies (Host, Bootstrap, iOS, optional Patches/Gameplay) ==="
 rm -rf "${MANAGED_STAGE}"
 mkdir -p "${MANAGED_STAGE}/launcher/MonoMod.iOS"
@@ -66,6 +71,11 @@ mkdir -p "${APP_DIR}/Frameworks" "${APP_DIR}/runtime/bcl" "${APP_DIR}/launcher"
 # Copy CoreCLR native dylibs + BCL
 cp -f "${RUNTIME_STAGE}/native/"*.dylib "${APP_DIR}/Frameworks/"
 cp -f "${RUNTIME_STAGE}/bcl/"*.dll "${APP_DIR}/runtime/bcl/"
+
+# Keep each VM paired with its own CoreLib.
+mkdir -p "$APP_DIR/runtime/interp"
+cp "$INTERP_STAGE/libcoreclr-interp.dylib" "$APP_DIR/Frameworks/"
+cp "$INTERP_STAGE/System.Private.CoreLib.dll" "$APP_DIR/runtime/interp/"
 
 # Copy managed launcher + MonoMod.iOS
 cp -R "${MANAGED_STAGE}/launcher/"* "${APP_DIR}/launcher/"

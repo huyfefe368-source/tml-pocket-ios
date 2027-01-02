@@ -93,12 +93,14 @@ var assemblyPath = Environment.GetEnvironmentVariable("TML_TMODLOADER_ASSEMBLY")
 var contentRoot = Environment.GetEnvironmentVariable("TML_ANDROID_CONTENT")
     ?? throw new InvalidOperationException("No imported Terraria Content directory was selected.");
 
-IAndroidBridge bridge = (isAndroid || isIos)
-    ? new JniAndroidBridge(gameRoot, cacheRoot)
-    : new NullAndroidBridge(gameRoot, cacheRoot);
-
+IAndroidBridge? bridge = null;
 try
 {
+    if (isIos) Console.WriteLine("[MobileLauncher.Host] Creating native bridge");
+    bridge = (isAndroid || isIos)
+        ? new JniAndroidBridge(gameRoot, cacheRoot)
+        : new NullAndroidBridge(gameRoot, cacheRoot);
+
     if (!File.Exists(assemblyPath) || !Directory.Exists(Path.Combine(contentRoot, "Images")))
     {
         throw new InvalidOperationException("The imported tModLoader or Terraria package is incomplete.");
@@ -106,7 +108,9 @@ try
 
     if (isIos)
     {
+        Console.WriteLine("[MobileLauncher.Host] Checking tModLoader and FNA");
         IosGamePreflight.ValidateRelease(assemblyPath);
+        Console.WriteLine("[MobileLauncher.Host] Checking Terraria executable and content");
         IosGamePreflight.ValidateContent(contentRoot);
     }
 
@@ -127,6 +131,6 @@ try
 catch (Exception exception)
 {
     Console.Error.WriteLine($"Imported tModLoader startup failed: {exception}");
-    bridge.SetStartupStatus("Startup failed", exception.ToString(), 0);
+    bridge?.SetStartupStatus("Startup failed", exception.ToString(), 0);
     return 1;
 }

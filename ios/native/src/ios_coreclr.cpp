@@ -142,15 +142,13 @@ int resolve_effective_interp_mode(const std::string& app_bundle_dir, int request
     return 0;
 }
 
-bool preload_framework_dylibs(const std::string& frameworks_dir, int interp_mode) {
+void preload_framework_dylibs(const std::string& frameworks_dir) {
     const char* libs[] = {
         "libSystem.Native.dylib",
         "libSystem.Globalization.Native.dylib",
         "libSystem.IO.Compression.Native.dylib",
         "libSystem.Net.Security.Native.dylib",
         "libSystem.Security.Cryptography.Native.Apple.dylib",
-        "libclrjit.dylib",
-        "libclrinterpreter.dylib",
         "libSDL3.dylib",
         "libSDL2.dylib",
         "libFNA3D.dylib",
@@ -163,21 +161,12 @@ bool preload_framework_dylibs(const std::string& frameworks_dir, int interp_mode
             std::string rpath = std::string("@rpath/") + name;
             handle = dlopen(rpath.c_str(), RTLD_NOW | RTLD_GLOBAL);
         }
-        if (interp_mode != 0 && std::strcmp(name, "libclrinterpreter.dylib") == 0) {
-            if (!handle || !dlsym(handle, "getJit")) {
-                const char* detail = dlerror();
-                set_error(std::string("Cannot load CoreCLR interpreter: ") + (detail ? detail : "missing getJit"));
-                return false;
-            }
-            tml_pocket_managed_log(4, "[iOS CoreCLR] Interpreter loaded, getJit resolved");
-        }
         if (!handle) {
             const char* detail = dlerror();
             std::string msg = std::string("[iOS CoreCLR] Optional preload note for ") + name + ": " + (detail ? detail : "not found");
             tml_pocket_managed_log(4, msg.c_str());
         }
     }
-    return true;
 }
 
 bool use_cecil_patcher(int interp_mode) {
@@ -209,6 +198,15 @@ bool ensure_coreclr_initialized(const std::string& app_bundle_dir, int interp_mo
 
     std::string frameworks_dir = app_bundle_dir + "/Frameworks";
     std::string bcl_dir = app_bundle_dir + "/runtime/bcl";
+    const bool interpreted = interp_mode != 0;
+    const std::string vm = interpreted ? "libcoreclr-interp.dylib" : "libcoreclr.dylib";
+    const std::string corelib_dir = interpreted ? app_bundle_dir + "/runtime/interp" : bcl_dir;
+    std::error_code corelib_ec;
+    bool corelib_exists = fs::is_regular_file(corelib_dir + "/System.Private.CoreLib.dll", corelib_ec);
+    if (interpreted && !corelib_exists) {
+        set_error("Missing interpreter System.Private.CoreLib.dll");
+        return false;
+    }
     std::string launcher_dir = app_bundle_dir + "/launcher";
     std::string monomod_dir = launcher_dir + "/MonoMod.iOS";
     std::string host_dll = launcher_dir + "/MobileLauncher.Host.dll";
@@ -253,17 +251,14 @@ bool ensure_coreclr_initialized(const std::string& app_bundle_dir, int interp_mo
     SDL_SetMainReady();
 
     tml_pocket_managed_log(4, "[iOS CoreCLR] Loading framework dependencies");
-    if (!preload_framework_dylibs(frameworks_dir, interp_mode)) return false;
-    tml_pocket_managed_log(4, "[iOS CoreCLR] Loading libcoreclr.dylib");
-
-    std::string coreclr_path = frameworks_dir + "/libcoreclr.dylib";
-    g_coreclr_lib = dlopen(coreclr_path.c_str(), RTLD_NOW | RTLD_GLOBAL);
-    if (!g_coreclr_lib) {
-        g_coreclr_lib = dlopen("@rpath/libcoreclr.dylib", RTLD_NOW | RTLD_GLOBAL);
-    }
+    // Both VMs statically link their engine. Do not expose the other engine's
+    // getJit symbol through RTLD_GLOBAL or fall back to a different runtime.
+    preload_framework_dylibs(frameworks_dir);
+    tml_pocket_managed_log(4, ("[iOS CoreCLR] Loading " + vm).c_str());
+    g_coreclr_lib = dlopen((frameworks_dir + "/" + vm).c_str(), RTLD_NOW | RTLD_GLOBAL);
     if (!g_coreclr_lib) {
         const char* detail = dlerror();
-        set_error(std::string("dlopen(libcoreclr.dylib) failed: ") + (detail ? detail : "unknown"));
+        set_error("dlopen(" + vm + ") failed: " + (detail ? detail : "unknown"));
         return false;
     }
 
@@ -271,7 +266,7 @@ bool ensure_coreclr_initialized(const std::string& app_bundle_dir, int interp_mo
     auto exec_fn = reinterpret_cast<CoreClrExecuteAssemblyFn>(dlsym(g_coreclr_lib, "coreclr_execute_assembly"));
     auto set_err_writer = reinterpret_cast<CoreClrSetErrorWriterFn>(dlsym(g_coreclr_lib, "coreclr_set_error_writer"));
     if (!init_fn || !exec_fn) {
-        set_error("libcoreclr.dylib is missing coreclr_initialize or coreclr_execute_assembly");
+        set_error(vm + " is missing coreclr_initialize or coreclr_execute_assembly");
         return false;
     }
     if (set_err_writer) {
@@ -287,6 +282,7 @@ bool ensure_coreclr_initialized(const std::string& app_bundle_dir, int interp_mo
         seen.insert("MonoMod.RuntimeDetour.dll");
     }
     std::string tpa;
+    if (interpreted) collect_dlls(corelib_dir, seen, tpa);
     collect_dlls(monomod_dir, seen, tpa);
     collect_dlls(launcher_dir, seen, tpa);
     collect_dlls(bcl_dir, seen, tpa);
@@ -296,8 +292,7 @@ bool ensure_coreclr_initialized(const std::string& app_bundle_dir, int interp_mo
         return false;
     }
 
-    // Tell CoreCLR where System.Private.CoreLib.dll lives (runtime/bcl/ rather than Frameworks/).
-    g_bcl_dir = bcl_dir;
+    g_bcl_dir = corelib_dir;
     g_host_contract = {};
     g_host_contract.size = sizeof(TmlHostRuntimeContract);
     g_host_contract.context = &g_bcl_dir;
@@ -311,6 +306,7 @@ bool ensure_coreclr_initialized(const std::string& app_bundle_dir, int interp_mo
     std::string app_paths = cecil_patch
         ? (launcher_dir + ":" + bcl_dir)
         : (launcher_dir + ":" + monomod_dir + ":" + bcl_dir);
+    if (interpreted) app_paths = corelib_dir + ":" + app_paths;
     std::string native_dirs = frameworks_dir + ":" + app_bundle_dir;
 
     const char* prop_keys[] = {
@@ -332,8 +328,6 @@ bool ensure_coreclr_initialized(const std::string& app_bundle_dir, int interp_mo
         "false"
     };
 
-    std::error_code corelib_ec;
-    bool corelib_exists = fs::exists(bcl_dir + "/System.Private.CoreLib.dll", corelib_ec);
     tml_pocket_managed_log(4, ("[iOS CoreCLR] Initializing CoreCLR (interp_mode=" + std::to_string(interp_mode) +
                                ", jit=" + std::to_string(tml_ios_is_jit_enabled()) +
                                ", tpa_assemblies=" + std::to_string(seen.size()) +

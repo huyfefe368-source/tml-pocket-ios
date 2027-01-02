@@ -34,9 +34,11 @@ public static class IosSelfTest
         // 2. Native C Bridge
         try
         {
+            Console.WriteLine("[Self-Test] Reading display size");
             long packed = BridgeGetDisplaySize();
             int w = (int)(packed >> 32);
             int h = (int)(packed & uint.MaxValue);
+            Console.WriteLine($"[Self-Test] Display {w}x{h}, reading thermal state and footprint");
             int thermal = BridgeGetThermalPressure();
             int pssKiB = BridgeRecentProcessPssKiB();
             Console.WriteLine($"[PASS] Native bridge: display={w}x{h}, thermal={thermal}, footprint={pssKiB / 1024} MiB");
@@ -107,6 +109,7 @@ public static class IosSelfTest
         bool sdlInitialized = false;
         try
         {
+            Console.WriteLine("[Self-Test] Starting SDL video and audio");
             SdlSetMainReady();
             int rc = SdlInit(0x00000020u | 0x00000010u); // SDL_INIT_VIDEO | SDL_INIT_AUDIO
             if (rc != 0)

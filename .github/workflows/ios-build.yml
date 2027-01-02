@@ -51,6 +51,10 @@ jobs:
       - name: Build CoreCLR iOS ARM64 overlay
         if: steps.coreclr-overlay.outputs.cache-hit != 'true'
         run: bash ios/scripts/build-coreclr-overlay.sh "$PWD/build/coreclr-overlay.tar.gz"
+      - uses: actions/cache@v4
+        with:
+          path: build/coreclr-interpreter
+          key: coreclr-interp-ios-arm64-v11.0.0-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('ios/scripts/build-coreclr-interpreter.sh', 'ios/patches/coreclr-ios-signed-thunk-mapping.patch') }}
       - name: Build and verify device package
         shell: bash
         env:

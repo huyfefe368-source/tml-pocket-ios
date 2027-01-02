@@ -39,6 +39,12 @@ def main(root):
         if libs / (name + ".dylib") not in files:
             raise ValueError(f"missing {name}")
     if app:
+        interp = libs / "libcoreclr-interp.dylib"
+        if not interp.is_file() or interp.read_bytes() == (libs / "libcoreclr.dylib").read_bytes():
+            raise ValueError("missing distinct interpreter-only CoreCLR")
+        for variant in ("interp", "bcl"):
+            if not (root / "runtime" / variant / "System.Private.CoreLib.dll").is_file():
+                raise ValueError(f"missing CoreLib for {variant}")
         files.append(root / "tMLPocket")
         for name in ("Host", "Bootstrap", "Ios", "Gameplay", "Patches"):
             if not (root / "launcher" / f"MobileLauncher.{name}.dll").is_file():

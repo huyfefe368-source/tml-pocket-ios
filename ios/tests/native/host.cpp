@@ -20,9 +20,14 @@ int main(int argc, char** argv) {
     setenv("TML_IOS_REQUIRE_JIT", "1", 1);
     if (check_runtime_mode(resolve_effective_interp_mode(bundle, 0))) return 3;
     unsetenv("TML_IOS_REQUIRE_JIT");
-    // This desktop fixture deliberately has no iOS interpreter dylib.
+    // There must be no fallback to the hybrid VM or its CoreLib.
     if (ensure_coreclr_initialized(bundle, 3) ||
-        !strstr(tml_ios_last_error(), "Cannot load CoreCLR interpreter") ||
+        !strstr(tml_ios_last_error(), "Missing interpreter System.Private.CoreLib.dll")) return 12;
+    fs::create_directories(bundle + "/runtime/interp");
+    fs::create_symlink(bundle + "/runtime/bcl/System.Private.CoreLib.dll",
+                       bundle + "/runtime/interp/System.Private.CoreLib.dll");
+    if (ensure_coreclr_initialized(bundle, 3) ||
+        !strstr(tml_ios_last_error(), "dlopen(libcoreclr-interp.dylib) failed") ||
         !getenv("TML_IOS_NOJIT") || strcmp(getenv("DOTNET_InterpMode"), "3")) return 10;
     if (ensure_coreclr_initialized(bundle, 0) ||
         !strstr(tml_ios_last_error(), "dlopen(libcoreclr.dylib) failed")) return 4;

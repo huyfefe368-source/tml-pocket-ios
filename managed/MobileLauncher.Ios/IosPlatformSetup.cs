@@ -60,9 +60,11 @@ public static class IosPlatformSetup
         else if (noJit)
         {
             Environment.SetEnvironmentVariable("TML_IOS_NOJIT", "1");
+            if (OperatingSystem.IsIOS() && System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeCompiled)
+                throw new PlatformNotSupportedException("Interpreter requested but CoreCLR still supports native compilation. Check the runtime package.");
             Console.WriteLine(
                 $"[MobileLauncher.Ios] No-JIT interpreter mode active (DOTNET_InterpMode={Environment.GetEnvironmentVariable("DOTNET_InterpMode") ?? "<auto>"}, " +
-                $"jit={(NativeIosMonoMod.IsJitEnabled() != 0 ? "enabled" : "disabled")}, clrjit={(HasActiveClrJit() ? "active" : "inactive")}); " +
+                $"jit={(NativeIosMonoMod.IsJitEnabled() != 0 ? "enabled" : "disabled")}, clrjit=disabled); " +
                 "using Cecil pre-patcher (skipped MonoMod PlatformTriple setup).");
         }
         else
