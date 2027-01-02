@@ -718,9 +718,24 @@ final class WebLauncherViewController: UIViewController, WKScriptMessageHandler,
         updateStartupOverlay(title: "Launching tModLoader", detail: interpMode == 3 ? "CoreCLR interpreter · Limited mod hooks" : "Initializing CoreCLR & Metal...", progress: -1)
         state.appendLog("[WebLauncher] Launching \(tmlDll.path) with Content=\(contentDir.path)")
 
-        Timer.scheduledTimer(withTimeInterval: 0.15, repeats: false) { [weak self] _ in
+        prepareGameLandscape { [weak self] ready in
             guard let self = self else { return }
-            tml_pocket_bridge_set_orientation(1)
+            guard ready else {
+                self.launching = false
+                self.hideStartupOverlay()
+                self.state.lastError = "Could not enter landscape. Rotate the device and try again."
+                self.state.appendLog("[WebLauncher] Landscape transition timed out; launch cancelled.")
+                self.pushSnapshot()
+                self.webView?.evaluateJavaScript(
+                    "window.dispatchEvent(new Event('launcher:game-returned'));",
+                    completionHandler: nil
+                )
+                let alert = UIAlertController(title: "Launch paused", message: self.state.lastError, preferredStyle: .alert)
+                alert.addAction(UIAlertAction(title: "OK", style: .default))
+                self.present(alert, animated: true)
+                return
+            }
+            self.state.appendLog("[WebLauncher] Landscape stable; entering game.")
             let rc = tml_ios_launch_game(
                 bundlePath,
                 docsPath,

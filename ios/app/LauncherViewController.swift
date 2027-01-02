@@ -460,9 +460,20 @@ final class LauncherViewController: UIViewController, UIDocumentPickerDelegate {
         updateStartupOverlay(title: "Launching tModLoader", detail: interpMode == 3 ? "CoreCLR interpreter · Limited mod hooks" : "Initializing CoreCLR & Metal...", progress: -1)
         appendLog("[Launcher] Launching \(tmlDll.path) with Content=\(contentDir.path)")
 
-        Timer.scheduledTimer(withTimeInterval: 0.1, repeats: false) { [weak self] _ in
+        prepareGameLandscape { [weak self] ready in
             guard let self = self else { return }
-            tml_pocket_bridge_set_orientation(1)
+            guard ready else {
+                self.busy = false
+                self.selfTestButton.isEnabled = true
+                self.launchButton.isEnabled = true
+                self.hideStartupOverlay()
+                self.appendLog("[Launcher] Landscape transition timed out; launch cancelled.")
+                let alert = UIAlertController(title: "Launch paused", message: "Could not enter landscape. Rotate the device and try again.", preferredStyle: .alert)
+                alert.addAction(UIAlertAction(title: "OK", style: .default))
+                self.present(alert, animated: true)
+                return
+            }
+            self.appendLog("[Launcher] Landscape stable; entering game.")
             let rc = tml_ios_launch_game(
                 bundlePath,
                 docsPath,

@@ -58,3 +58,34 @@ if(UIKIT_PATCHED EQUAL -1)
     file(WRITE "${UIKIT_FILE}" "${UIKIT_CONTENT}")
     message(STATUS "Patched SDL_uikitviewcontroller.m keyboard responder for iOS")
 endif()
+
+# Record one requested and one actually presented drawable per swapchain.
+# A successful submit alone does not establish that the compositor displayed it.
+file(READ "${METAL_FILE}" PRESENT_CONTENT)
+string(FIND "${PRESENT_CONTENT}" "TML_IOS_FIRST_PRESENT" PRESENT_PATCHED)
+if(PRESENT_PATCHED EQUAL -1)
+    set(PRESENT_FIELD_ANCHOR "    Uint32 frameCounter;")
+    set(PRESENT_RESET_ANCHOR "    windowData->frameCounter = 0;")
+    set(PRESENT_CALL_ANCHOR "            [metalCommandBuffer->handle presentDrawable:windowData->drawable];")
+    foreach(ANCHOR IN ITEMS PRESENT_FIELD_ANCHOR PRESENT_RESET_ANCHOR PRESENT_CALL_ANCHOR)
+        string(FIND "${PRESENT_CONTENT}" "${${ANCHOR}}" POS)
+        if(POS EQUAL -1)
+            message(FATAL_ERROR "PatchSdl3Ios: missing ${ANCHOR} in ${METAL_FILE}")
+        endif()
+    endforeach()
+    string(REPLACE "${PRESENT_FIELD_ANCHOR}" "${PRESENT_FIELD_ANCHOR}\n#if TARGET_OS_IOS && !TARGET_OS_SIMULATOR\n    bool tmlIosPresentRequested;\n#endif" PRESENT_CONTENT "${PRESENT_CONTENT}")
+    string(REPLACE "${PRESENT_RESET_ANCHOR}" "${PRESENT_RESET_ANCHOR}\n#if TARGET_OS_IOS && !TARGET_OS_SIMULATOR\n    windowData->tmlIosPresentRequested = false;\n#endif" PRESENT_CONTENT "${PRESENT_CONTENT}")
+    set(PRESENT_CALL_PATCH [=[#if TARGET_OS_IOS && !TARGET_OS_SIMULATOR
+            if (windowData->drawable && !windowData->tmlIosPresentRequested) {
+                windowData->tmlIosPresentRequested = true;
+                SDL_Log("TML_IOS_FIRST_PRESENT requested");
+                [windowData->drawable addPresentedHandler:^(id<MTLDrawable> drawable) {
+                    SDL_Log("TML_IOS_FIRST_PRESENT displayed");
+                }];
+            }
+#endif
+            [metalCommandBuffer->handle presentDrawable:windowData->drawable];]=])
+    string(REPLACE "${PRESENT_CALL_ANCHOR}" "${PRESENT_CALL_PATCH}" PRESENT_CONTENT "${PRESENT_CONTENT}")
+    file(WRITE "${METAL_FILE}" "${PRESENT_CONTENT}")
+    message(STATUS "Patched Metal swapchain first-present diagnostics")
+endif()

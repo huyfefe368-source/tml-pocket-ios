@@ -86,3 +86,17 @@ iOS 18.6.2, Interpreter with CS_DEBUGGED set. The fresh Self-Test passed with ze
 The separate game attempt entered an already initialized runtime and failed before preflight with an unhandled missing tModLoader selection despite valid-looking native paths. Native environment changes can be stale in the managed process. Added a per-call --ios-game-v1 header for the DLL, content and render settings. The managed host updates its own environment, forwards only game arguments, catches missing selection and unregisters each invocation's compatibility resolver. No import, save or verification rules changed.
 
 Linux bash ios/tests/run-linux.sh passed. The native probe calls the same .NET 11 runtime twice, seeding a stale selection and checking the second invocation with Unicode paths, scale and both save arguments. Release checks, Cecil patching and PocketProbe also passed. On device run Interpreter Self-Test and then Play without restarting. Look for Received game paths from native launch arguments, content checks and the four bootstrap stages.
+
+## Build 16 device reports — 2027-01-02
+
+Two physical iOS 18.6.2 launch logs reached Terraria.MonoLaunch.Main, selected SDLGPU, created the FNA device, and applied Main.LoadContent defaults. Both end around repeated portrait/landscape Device Reset messages. The screenshot shows a black surface and the system keyboard after the landscape transition; no first visible game frame or exception is recorded. This does not establish a keyboard, renderer or orientation root cause. The second run reused the Cecil cache. The runtime reports dynCodeCompiled=False in interpreter mode; the RX thunk logs are not proof of full native JIT.
+
+Next device verification must capture a fresh launch.log and, if the process terminates, its matching .ips. Record whether the first frame actually appears, whether the keyboard dismisses, and then test world/save/reopen and a separate PocketProbe gameplay hook. Do not put personal device logs or game assets in the repository.
+
+### Landscape gate and presentation diagnostics — local candidate, 2027-01-02
+
+- Base: 0b6f39bcad293add29eeb72b54cafca839dc3bf4. Local branch: fix/ios-black-screen-keyboard.
+- Request landscape before calling the blocking game host. Require two consecutive UIKit landscape observations, with a five-second timeout and a recoverable launcher message. Apply the orientation mask on the main thread before requesting scene geometry.
+- Log UIKit keyboard notifications and SDL text-input start/stop without capturing text. The pinned SDL Metal patch logs first drawable request separately from the drawable's presented callback; neither implies successful gameplay.
+- PASS: Linux `bash ios/tests/run-linux.sh`, including native input/audio/MSL, CoreCLR host, warm launch, Cecil and PocketProbe registration. The SDL patch applied twice with identical output in a focused check. `git diff --check` passed.
+- NOT RUN: Xcode compilation, new IPA, device launch, visible game frame, world/save/reopen and in-game mod hook. The orientation race is a hypothesis, not a confirmed cause. Build on macOS and compare fresh logs on the device before calling this fixed.

@@ -82,6 +82,23 @@ void enqueue_text_event(int request_code, const char* text) {
     g_events.push_back(std::move(item));
 }
 
+// Observe UIKit's actual keyboard lifecycle, without logging input content.
+void observe_keyboard_diagnostics() {
+    static bool installed = false; // Called on the main thread.
+    if (installed) return;
+    installed = true;
+    NSNotificationCenter* center = [NSNotificationCenter defaultCenter];
+    for (NSNotificationName name in @[UIKeyboardWillShowNotification,
+                                      UIKeyboardDidShowNotification,
+                                      UIKeyboardWillHideNotification,
+                                      UIKeyboardDidHideNotification]) {
+        [center addObserverForName:name object:nil queue:[NSOperationQueue mainQueue]
+                        usingBlock:^(__unused NSNotification* notification) {
+            tml_pocket_managed_log(4, (std::string("[iOS IME] ") + name.UTF8String).c_str());
+        }];
+    }
+}
+
 UIViewController* find_top_view_controller() {
     UIWindow* keyWindow = nil;
     for (UIScene* scene in [UIApplication sharedApplication].connectedScenes) {
@@ -221,33 +238,43 @@ __attribute__((visibility("default"))) int tml_pocket_bridge_set_clipboard_text(
 }
 
 __attribute__((visibility("default"))) int tml_pocket_bridge_set_orientation(int landscape) {
-    TmlIosOrientationCallback cb = nullptr;
-    {
-        std::lock_guard lock(g_cb_mutex);
-        cb = g_orientation_cb;
-    }
-    if (cb) {
-        cb(landscape);
-    }
+    // UIKit must observe the new supported-orientation mask before the scene
+    // geometry request. Updating the callback on another thread races it.
     auto apply = ^{
-        if (@available(iOS 16.0, *)) {
-            UIInterfaceOrientationMask mask = landscape
-                ? UIInterfaceOrientationMaskLandscape
-                : UIInterfaceOrientationMaskAllButUpsideDown;
-            UIWindowSceneGeometryPreferencesIOS* prefs =
-                [[UIWindowSceneGeometryPreferencesIOS alloc] initWithInterfaceOrientations:mask];
-            for (UIScene* scene in [UIApplication sharedApplication].connectedScenes) {
-                if ([scene isKindOfClass:[UIWindowScene class]]) {
-                    [(UIWindowScene*)scene requestGeometryUpdateWithPreferences:prefs errorHandler:nil];
+        if (landscape) observe_keyboard_diagnostics();
+        TmlIosOrientationCallback cb = nullptr;
+        {
+            std::lock_guard lock(g_cb_mutex);
+            cb = g_orientation_cb;
+        }
+        if (cb) cb(landscape);
+        UIInterfaceOrientationMask mask = landscape
+            ? UIInterfaceOrientationMaskLandscape
+            : UIInterfaceOrientationMaskAllButUpsideDown;
+        for (UIScene* scene in [UIApplication sharedApplication].connectedScenes) {
+            if (![scene isKindOfClass:[UIWindowScene class]] ||
+                scene.activationState != UISceneActivationStateForegroundActive) continue;
+            UIWindowScene* ws = (UIWindowScene*)scene;
+            for (UIWindow* window in ws.windows) {
+                UIViewController* vc = window.rootViewController;
+                while (vc.presentedViewController) vc = vc.presentedViewController;
+                if (@available(iOS 16.0, *)) {
+                    [window.rootViewController setNeedsUpdateOfSupportedInterfaceOrientations];
+                    [vc setNeedsUpdateOfSupportedInterfaceOrientations];
                 }
+            }
+            if (@available(iOS 16.0, *)) {
+                UIWindowSceneGeometryPreferencesIOS* prefs =
+                    [[UIWindowSceneGeometryPreferencesIOS alloc] initWithInterfaceOrientations:mask];
+                [ws requestGeometryUpdateWithPreferences:prefs errorHandler:^(NSError* error) {
+                    tml_pocket_managed_log(5, (std::string("[iOS orientation] Geometry request failed: ") +
+                        (error.localizedDescription.UTF8String ?: "unknown")).c_str());
+                }];
             }
         }
     };
-    if ([NSThread isMainThread]) {
-        apply();
-    } else {
-        dispatch_async(dispatch_get_main_queue(), apply);
-    }
+    if ([NSThread isMainThread]) apply();
+    else dispatch_async(dispatch_get_main_queue(), apply);
     return 0;
 }
 
@@ -282,6 +309,9 @@ __attribute__((visibility("default"))) int tml_pocket_bridge_set_ime_visible(int
         if (!win) {
             return;
         }
+        bool was_active = SDL_TextInputActive(win);
+        if (was_active == (visible != 0)) return;
+        tml_pocket_managed_log(4, visible ? "[iOS IME] SDL start requested" : "[iOS IME] SDL stop requested");
         if (visible) {
             // Ensure SDL text events are enabled even if sdl2-compat's SDL_StopTextInput disabled them.
             SDL_SetEventEnabled(SDL_EVENT_TEXT_INPUT, true);

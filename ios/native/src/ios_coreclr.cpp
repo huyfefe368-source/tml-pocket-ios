@@ -2,6 +2,7 @@
 
 #define SDL_MAIN_HANDLED
 #include <SDL3/SDL_main.h>
+#include <SDL3/SDL_log.h>
 
 #include <cstdint>
 #include <cstdio>
@@ -64,6 +65,26 @@ int g_initialized_interp_mode = -1;
 bool g_initialized_cecil = false;
 unsigned int g_domain_id = 0;
 CoreClrExecuteAssemblyFn g_execute_assembly = nullptr;
+
+// Forward only our SDL Metal presentation markers into the persistent launcher
+// log; retain the existing SDL log sink for all other messages.
+SDL_LogOutputFunction g_previous_sdl_log = nullptr;
+void* g_previous_sdl_log_userdata = nullptr;
+bool g_sdl_log_installed = false;
+
+void SDLCALL ios_sdl_log(void* userdata, int category, SDL_LogPriority priority, const char* message) {
+    if (message && std::strncmp(message, "TML_IOS_FIRST_PRESENT", 21) == 0) {
+        tml_pocket_managed_log(4, message);
+    }
+    if (g_previous_sdl_log) g_previous_sdl_log(userdata, category, priority, message);
+}
+
+void install_sdl_log_diagnostics() {
+    if (g_sdl_log_installed) return;
+    SDL_GetLogOutputFunction(&g_previous_sdl_log, &g_previous_sdl_log_userdata);
+    SDL_SetLogOutputFunction(ios_sdl_log, g_previous_sdl_log_userdata);
+    g_sdl_log_installed = true;
+}
 
 void coreclr_error_writer(const char* message) {
     if (message && *message) {
@@ -265,6 +286,7 @@ bool ensure_coreclr_initialized(const std::string& app_bundle_dir, int interp_mo
     // Both VMs statically link their engine. Do not expose the other engine's
     // getJit symbol through RTLD_GLOBAL or fall back to a different runtime.
     preload_framework_dylibs(frameworks_dir);
+    install_sdl_log_diagnostics();
     tml_pocket_managed_log(4, ("[iOS CoreCLR] Loading " + vm).c_str());
     g_coreclr_lib = dlopen((frameworks_dir + "/" + vm).c_str(), RTLD_NOW | RTLD_GLOBAL);
     if (!g_coreclr_lib) {
