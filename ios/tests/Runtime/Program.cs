@@ -17,6 +17,7 @@ var temp = Directory.CreateTempSubdirectory();
 try
 {
     IosGamePreflight.ValidateRelease(source);
+    ResolverProbe.Check(Path.GetDirectoryName(source)!, temp.FullName);
     string content = Directory.CreateDirectory(Path.Combine(temp.FullName, "Content")).FullName;
     string images = Path.Combine(content, "Images");
     Directory.CreateDirectory(Path.Combine(images, "SplashScreens"));
@@ -41,6 +42,7 @@ try
     var alc = new AssemblyLoadContext("release-metadata", isCollectible: true);
     var tml = alc.LoadFromAssemblyPath(source);
     Console.WriteLine($"Loaded {tml.GetName()} entry={tml.EntryPoint?.Name}");
+    ResolverProbe.CheckEntry(tml);
     if (tml.EntryPoint == null) throw new Exception("Missing tML entry point");
     alc.Unload();
     var cold = IosNoJitPatcher.PrepareCachedAssemblies(source, temp.FullName, AppContext.BaseDirectory);

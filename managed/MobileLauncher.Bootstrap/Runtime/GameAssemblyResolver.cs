@@ -1,4 +1,7 @@
+using System.Collections.Concurrent;
 using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
 using System.Runtime.Loader;
 
 namespace MobileLauncher.Bootstrap.Runtime;
@@ -6,6 +9,7 @@ namespace MobileLauncher.Bootstrap.Runtime;
 /// <summary>Resolves game dependencies while keeping launcher detours isolated from release copies.</summary>
 public sealed class GameAssemblyResolver : IDisposable
 {
+    private readonly ConcurrentDictionary<string, AssemblyName?> _identities = new(StringComparer.Ordinal);
     private readonly string _assemblyDirectory;
     private readonly string? _compatibilityDirectory;
     private readonly string? _overrideDirectory;
@@ -30,43 +34,38 @@ public sealed class GameAssemblyResolver : IDisposable
 
     internal string? FindAssemblyPath(AssemblyName requestedAssembly)
     {
-        var searchDirectories = new List<string>();
-        if (!string.IsNullOrWhiteSpace(_overrideDirectory))
-        {
-            searchDirectories.Add(_overrideDirectory);
-        }
-        if (!string.IsNullOrWhiteSpace(_compatibilityDirectory))
-        {
-            searchDirectories.Add(_compatibilityDirectory);
-        }
-
-        searchDirectories.Add(_assemblyDirectory);
-        var assemblyFile = requestedAssembly.Name + ".dll";
-        var candidates = new List<string>();
-        foreach (var directory in searchDirectories)
-        {
-            var candidate = Path.Combine(directory, assemblyFile);
-            if (File.Exists(candidate))
-            {
-                candidates.Add(candidate);
-            }
-        }
-
-        if (_assemblyIndex.Value.TryGetValue(assemblyFile, out var indexedCandidates))
-        {
-            candidates.AddRange(indexedCandidates);
-        }
-
-        var resolvedPath = candidates.FirstOrDefault(candidate =>
-            MatchesAssembly(candidate, requestedAssembly, requireExactVersion: true));
-        resolvedPath ??= candidates.FirstOrDefault(candidate =>
-            MatchesAssembly(candidate, requestedAssembly, requireExactVersion: false));
-        if (resolvedPath is null)
-        {
+        var name = requestedAssembly.Name;
+        if (string.IsNullOrWhiteSpace(name) || name.AsSpan().IndexOfAny('/', '\\', ':') >= 0)
             return null;
-        }
 
-        return resolvedPath;
+        string? fallback = null;
+        var token = requestedAssembly.GetPublicKeyToken();
+        foreach (string path in Candidates(name + ".dll"))
+        {
+            var actual = _identities.GetOrAdd(path, ReadIdentity);
+            if (actual is null || !string.Equals(actual.Name, name, StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (token is { Length: > 0 } && !token.AsSpan().SequenceEqual(actual.GetPublicKeyToken()))
+                continue;
+            if (requestedAssembly.Version is null or { Major: 0, Minor: 0, Build: 0, Revision: 0 } ||
+                requestedAssembly.Version == actual.Version)
+                return path;
+            fallback ??= path;
+        }
+        return fallback;
+    }
+
+    private IEnumerable<string> Candidates(string file)
+    {
+        // A cache hit should not enumerate the imported release at all.
+        foreach (var root in new[] { _overrideDirectory, _compatibilityDirectory, _assemblyDirectory })
+        {
+            if (string.IsNullOrWhiteSpace(root)) continue;
+            string path = Path.Combine(root, file);
+            if (File.Exists(path)) yield return path;
+        }
+        if (_assemblyIndex.Value.TryGetValue(file, out var paths))
+            foreach (string path in paths) yield return path;
     }
 
     private Assembly? OnResolving(AssemblyLoadContext context, AssemblyName requestedAssembly)
@@ -97,50 +96,33 @@ public sealed class GameAssemblyResolver : IDisposable
             return new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
         }
 
+        bool ios = IsIosRuntime();
+        bool android = IsAndroidRuntime();
         return Directory.EnumerateFiles(libraryDirectory, "*.dll", SearchOption.AllDirectories)
-            .Where(path => !IsReferenceAssembly(path))
-            .Select(path => (Name: Path.GetFileName(path)!, Path: path))
-            .GroupBy(file => file.Name, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(
-                group => group.Key,
-                group => group
-                    .Select(file => file.Path)
-                    .OrderBy(GetAssemblyCandidatePriority)
-                    .ToArray(),
+            .Select(path => (Path: path, Rank: Rank(Path.GetRelativePath(libraryDirectory, path), ios, android)))
+            .Where(item => item.Rank >= 0)
+            .GroupBy(item => Path.GetFileName(item.Path), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.OrderBy(item => item.Rank)
+                .ThenBy(item => item.Path, StringComparer.Ordinal).Select(item => item.Path).ToArray(),
                 StringComparer.OrdinalIgnoreCase);
     }
 
-    private static int GetAssemblyCandidatePriority(string path)
+    private static int Rank(string relativePath, bool ios, bool android)
     {
-        if (IsIosRuntime())
+        string[] parts = relativePath.ToLowerInvariant().Split(Path.DirectorySeparatorChar);
+        if (parts.Contains("ref") || parts.Contains("native")) return -1;
+        int runtime = Array.IndexOf(parts, "runtimes");
+        if (runtime < 0 || runtime + 1 >= parts.Length) return 2;
+        string rid = parts[runtime + 1];
+        if (!ios) return android && rid == "linux" ? 0 : 1;
+        // Never prefer a Windows implementation to a portable one on iOS.
+        return rid switch
         {
-            if (path.Contains($"{Path.DirectorySeparatorChar}runtimes{Path.DirectorySeparatorChar}ios", StringComparison.OrdinalIgnoreCase) ||
-                path.Contains($"{Path.DirectorySeparatorChar}runtimes{Path.DirectorySeparatorChar}osx", StringComparison.OrdinalIgnoreCase))
-            {
-                return 0;
-            }
-            if (path.Contains($"{Path.DirectorySeparatorChar}runtimes{Path.DirectorySeparatorChar}unix{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase))
-            {
-                return 1;
-            }
-        }
-
-        if (IsAndroidRuntime() &&
-            path.Contains(
-                $"{Path.DirectorySeparatorChar}runtimes{Path.DirectorySeparatorChar}linux{Path.DirectorySeparatorChar}",
-                StringComparison.OrdinalIgnoreCase))
-        {
-            return 0;
-        }
-
-        if (path.Contains(
-                $"{Path.DirectorySeparatorChar}runtimes{Path.DirectorySeparatorChar}",
-                StringComparison.OrdinalIgnoreCase))
-        {
-            return 1;
-        }
-
-        return 2;
+            "ios" or "ios-arm64" => 0,
+            "unix" or "unix-arm64" => 1,
+            "osx" or "osx-arm64" => 3,
+            _ => -1
+        };
     }
 
     private static bool IsAndroidRuntime()
@@ -155,63 +137,47 @@ public sealed class GameAssemblyResolver : IDisposable
             !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("TML_IOS"));
     }
 
-    private static bool IsReferenceAssembly(string path)
-    {
-        var probeContext = new AssemblyLoadContext(
-            $"MobileLauncher.Bootstrap.ReferenceProbe.{Guid.NewGuid():N}",
-            isCollectible: true);
-        try
-        {
-            // Probe from bytes so collectible assembly inspection never locks the
-            // user's package files on Windows while the context awaits GC.
-            using var stream = File.OpenRead(path);
-            probeContext.LoadFromStream(stream);
-            return false;
-        }
-        catch (BadImageFormatException exception)
-        {
-            return exception.Message.Contains(
-                "Reference assemblies cannot be loaded",
-                StringComparison.OrdinalIgnoreCase);
-        }
-        catch (Exception exception) when (exception is IOException or FileLoadException)
-        {
-            return false;
-        }
-        finally
-        {
-            probeContext.Unload();
-        }
-    }
-
-    private static bool MatchesAssembly(
-        string path,
-        AssemblyName requestedAssembly,
-        bool requireExactVersion)
+    // Read metadata only. Loading the whole release into throwaway contexts
+    // can allocate tens of MiB before the first game dependency is requested.
+    private static AssemblyName? ReadIdentity(string path)
     {
         try
         {
-            var candidate = AssemblyName.GetAssemblyName(path);
-            if (!string.Equals(candidate.Name, requestedAssembly.Name, StringComparison.OrdinalIgnoreCase))
+            using var pe = new PEReader(File.OpenRead(path), PEStreamOptions.PrefetchMetadata);
+            if (!pe.HasMetadata) return null;
+            var reader = pe.GetMetadataReader();
+            if (!reader.IsAssembly) return null;
+            var definition = reader.GetAssemblyDefinition();
+            foreach (var handle in definition.GetCustomAttributes())
             {
-                return false;
+                var ctor = reader.GetCustomAttribute(handle).Constructor;
+                EntityHandle type = ctor.Kind switch
+                {
+                    HandleKind.MemberReference => reader.GetMemberReference((MemberReferenceHandle)ctor).Parent,
+                    HandleKind.MethodDefinition => reader.GetMethodDefinition((MethodDefinitionHandle)ctor).GetDeclaringType(),
+                    _ => default
+                };
+                if (type.IsNil) continue;
+                if (type.Kind == HandleKind.TypeReference)
+                {
+                    var reference = reader.GetTypeReference((TypeReferenceHandle)type);
+                    if (IsMarker(reference.Namespace, reference.Name)) return null;
+                }
+                else if (type.Kind == HandleKind.TypeDefinition)
+                {
+                    var local = reader.GetTypeDefinition((TypeDefinitionHandle)type);
+                    if (IsMarker(local.Namespace, local.Name)) return null;
+                }
             }
+            return definition.GetAssemblyName();
 
-            if (requireExactVersion && requestedAssembly.Version is not null &&
-                requestedAssembly.Version != new Version(0, 0, 0, 0) &&
-                candidate.Version != requestedAssembly.Version)
-            {
-                return false;
-            }
-
-            var requestedToken = requestedAssembly.GetPublicKeyToken();
-            var candidateToken = candidate.GetPublicKeyToken();
-            return requestedToken is null || requestedToken.Length == 0 ||
-                candidateToken is not null && requestedToken.SequenceEqual(candidateToken);
+            bool IsMarker(StringHandle ns, StringHandle name) =>
+                reader.StringComparer.Equals(name, "ReferenceAssemblyAttribute") &&
+                reader.StringComparer.Equals(ns, "System.Runtime.CompilerServices");
         }
-        catch (Exception exception) when (exception is IOException or BadImageFormatException)
+        catch (Exception ex) when (ex is IOException or BadImageFormatException or UnauthorizedAccessException)
         {
-            return false;
+            return null;
         }
     }
 }

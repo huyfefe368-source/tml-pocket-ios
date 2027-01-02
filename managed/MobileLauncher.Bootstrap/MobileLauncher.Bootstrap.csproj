@@ -6,6 +6,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Runtime" />
     <Reference Include="../../external/monomod/*.dll" Private="false" />
     <None Include="../../external/monomod/*.dll"
           Link="MonoMod.Android/%(Filename)%(Extension)"

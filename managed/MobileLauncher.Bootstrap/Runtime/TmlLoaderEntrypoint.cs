@@ -97,6 +97,9 @@ public sealed class TmlLoaderEntrypoint
             Console.WriteLine($"[MobileLauncher.Bootstrap] [2/4] Loading tModLoader from {loadAssemblyPath}");
             Console.Out.Flush();
             Assembly assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(loadAssemblyPath);
+            // Reflection-based launch keeps the host as the process entry assembly.
+            // FNA and mods query this during startup. Restore it on every exit.
+            using var entry = isIos ? new GameEntryScope(assembly) : null;
             if (useIosCecil && iosAssembly is not null)
             {
                 AttachIosNoJitGameAssembly(iosAssembly, assembly);
@@ -172,6 +175,14 @@ public sealed class TmlLoaderEntrypoint
         {
             throw new BootstrapStageException(BootstrapStage.Game, "tModLoader entry point failed.", exception.InnerException);
         }
+    }
+
+    internal sealed class GameEntryScope : IDisposable
+    {
+        private readonly Assembly? _host = Assembly.GetEntryAssembly();
+
+        public GameEntryScope(Assembly game) => Assembly.SetEntryAssembly(game);
+        public void Dispose() => Assembly.SetEntryAssembly(_host);
     }
 
     private static IDisposable? LoadBundledPatches(Assembly game, IAndroidBridge bridge)

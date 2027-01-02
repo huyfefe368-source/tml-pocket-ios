@@ -28,3 +28,28 @@ Inspected Natives/utils.h, GameSurfaceView.m, egl_bridge.m, ctxbridges/gl_bridge
 | Khuraie | FNA Effect bytecode to MojoShader metal profile to SDL GPU MSL | Existing Metal-only driver. Preserves FNA state, no Java context or extra presentation loop. |
 
 ANGLE translates GLES shaders for Metal, not arbitrary desktop GL. GL4ES adapts a subset of desktop GL/GLSL to GLES. MoltenVK translates Vulkan to Metal and adds another shader path. None was demonstrated to fix an FNA issue. FNA's Apple appendix describes a static Mono-style link including Theorafile. This dynamic host must separately verify any video dependency and signed library resolution.
+
+## Additional mobile hosts reviewed after build 13
+
+The [revision table](THIRD_PARTY.md#mobile-host-follow-up) pins the sources inspected. These are source comparisons. No Android package or third-party IPA was run.
+
+| Source | Evidence | iOS decision |
+|---|---|---|
+| FireworkSky, TMLDroid | The newer GameAssemblyLookup delays indexing until direct candidates miss and examines metadata. TMLDroid LibraryResolver excludes Native and ref paths. | Adapted the lookup in GameAssemblyResolver with a per-launch metadata cache, preserving the Cecil override directory and token/version checks. No trial assembly loads. |
+| Mantovani, CandyIsaChad | Mantovani scopes the managed entry assembly around the game. Candy's TmlIosHost uses a hook for the same identity problem under create_delegate. | Use the .NET SetEntryAssembly API for the iOS game lifetime. The pinned FNA reads GetEntryAssembly for its window title. tModLoader reads it in LogStartup. Restore the host on exit. No hook needed. |
+| CandyIsaChad, IndiiSkies, previous iOS port | Candy's coreclr_host.m separates preparation from main-thread launch and expects custom runtime exports. IndiiSkies GameLoadContext uses linked native symbols. The prior ManagedBoundary.HostTest exercises a callback fixture. | Keep the independent interpreter build and UIKit main-thread SDL startup. A passing callback or a debugger flag does not establish that generated ARM64 instructions can execute. |
+| Altara, Brimstone-Spark | Both GameRuntime.kt variants set managed memory and thread-stack budgets. Brimstone also targets specific Mali and Android configurations. | Reduce avoidable allocations first. Keep iOS memory budgeting tied to device headroom. The build 12 Self-Test fault was an instruction permission fault. |
+| SaiXdu, RotatingArtLauncher | CoreCLRConfig.kt and CoreClrEnvironment.kt expose runtime flags and trace controls. SaiXdu loads Android native dependencies from a versioned runtime directory. | Retain the app-bundled iOS runtime and per-mode CoreLib pair. Android runtime paths and device-specific GC switches do not apply. |
+| FireworkSky renderer plugins | The plugin modules package Android EGL, GLES or Vulkan components. | Retain FNA3D with SDL GPU Metal. The pinned FNA imports SDL2, FNA3D, FAudio and libtheorafile. The video decoder remains a separate dependency to verify. |
+| Pocket Hoster, dantefq | Hoster stages and validates dedicated server imports. dantefq targets selected mod behavior inside mobile Terraria. | Neither exercises the PC client, its renderer and its full mod lifecycle together. |
+
+### Release lookup measurement
+
+Ran one fresh Linux x64 .NET 10 process per trial, three times per implementation, with TML_IOS=1. Compiled GameAssemblyResolver.cs alone with a console harness against the same extracted v2026.09.3.1 release. Measured four FindAssemblyPath requests in order for FNA, ReLogic, Steamworks.NET and System.Windows.Extensions. Counted loads into ReferenceProbe contexts using AppDomain.AssemblyLoad and measured the calling thread with GC.GetAllocatedBytesForCurrentThread.
+
+| Resolver | Probe loads | Allocated per trial | Median elapsed |
+|---|---:|---:|---:|
+| 596951a | 176 | 60.99 MiB | 186.1 ms |
+| Metadata lookup | 0 | 0.41 MiB | 45.2 ms |
+
+The release contains 192 DLL files. The prior ordering selected runtimes/win for System.Windows.Extensions. The revised lookup selects the portable lib/net8.0 implementation. Allocation counts measure this lookup only. They cannot predict peak device memory, game FPS or time to menu. The .NET 11 Linux integration probe repeats the four requests and checks that no FNA, ReLogic or Steamworks assembly was loaded by the lookup.
