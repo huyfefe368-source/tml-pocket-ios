@@ -61,6 +61,10 @@ public static class IosNoJitBridge
     private static bool _nativeOverlayUnavailable;
     private static bool _gameUpdateStarted;
     private static bool _deferredLoadComplete;
+    private static IosFontCache? _fonts;
+    private static string? _fontProgress;
+    [ThreadStatic] private static string? _currentFont;
+    [ThreadStatic] private static int _fontReads;
     private static int _deferredLoadSteps;
     private static int _consecutiveUpdateFailures;
 
@@ -116,6 +120,9 @@ public static class IosNoJitBridge
 
     public static void Reset()
     {
+        _fonts?.Cancel();
+        _fonts = null;
+        _fontProgress = _currentFont = null;
         TrySetNativeTouchScene(-1);
         _gameAssembly = null;
         _contentRoot = null;
@@ -362,6 +369,53 @@ public static class IosNoJitBridge
         NativeLoadingStage(bit == 256 ? null : label);
     }
 
+    public static bool WaitingForFonts()
+    {
+        // The pinned release first yields a blank frame, then loads fonts.
+        if (_deferredLoadSteps != 1 || _fonts == null || _fonts.IsComplete) return false;
+        string progress = _fonts.Progress;
+        if (_fontProgress != progress)
+        {
+            _fontProgress = progress;
+            Console.WriteLine($"[iOS Fonts] {progress}");
+            NativeLoadingStage(progress);
+        }
+        return true;
+    }
+
+    public static Stream ResolveFontStream(Stream original) => _fonts?.Resolve(original) ?? original;
+
+    public static void BeginFont(string name)
+    {
+        _currentFont = name;
+        _fontReads = 0;
+        Console.WriteLine($"[iOS Fonts] Request {name}");
+        NativeLoadingStage(name);
+        NativePumpLoadingUi();
+    }
+
+    public static void PumpFontPage()
+    {
+        if (_currentFont == null) return;
+        if (++_fontReads == 1)
+            Console.WriteLine($"[iOS Fonts] First page texture read for {_currentFont}");
+        if (Environment.TickCount64 - _lastUiPump < 50) return;
+        _lastUiPump = Environment.TickCount64;
+        NativePumpLoadingUi();
+    }
+
+    public static void OnReaderFailure(Exception error)
+    {
+        if (_currentFont != null)
+            Console.Error.WriteLine($"[iOS Fonts] Reader rejected {_currentFont}: {error.GetBaseException()}");
+    }
+
+    public static void EndFont()
+    {
+        Console.WriteLine($"[iOS Fonts] Loaded {_currentFont}, managed={GC.GetTotalMemory(false) >> 20} MiB");
+        _currentFont = null;
+    }
+
     public static void OnAfterLoadContent()
     {
         var mainType = _gameAssembly?.GetType("Terraria.Main", throwOnError: false);
@@ -382,6 +436,11 @@ public static class IosNoJitBridge
         EnsureRetinaMaxScreenBounds();
         HideStartupStatusOnce();
         NativeLoadingStage("Starting game loop");
+        if (_contentRoot != null && _fonts == null)
+        {
+            string cache = Environment.GetEnvironmentVariable("TML_ANDROID_CACHE") ?? Path.GetTempPath();
+            _fonts = new IosFontCache(_contentRoot, cache, Assembly.Load("FNA"));
+        }
 
         var gcInfo = GC.GetGCMemoryInfo();
         Console.WriteLine(

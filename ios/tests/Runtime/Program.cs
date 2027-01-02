@@ -116,6 +116,12 @@ try
     Console.WriteLine("PASS startup update exception reporting and escape, post-start recovery");
     using (var prepared = ModuleDefinition.ReadModule(cold.PatchedTmlPath))
     {
+        var fonts = prepared.GetType("Terraria.Initializers.AssetInitializer").Methods.Single(m => m.Name == "LoadFonts");
+        var tick = prepared.GetType("Terraria.Main").Methods.Single(m => m.Name == "TickLoadProcess");
+        if (tick.Body.Instructions[0].Operand is not MethodReference wait || wait.Name != "WaitingForFonts" ||
+            fonts.Body.Instructions.Count(i => i.Operand is MethodReference m && m.Name == "BeginFont") != 5 ||
+            fonts.Body.Instructions.Count(i => i.Operand is MethodReference m && m.Name == "EndFont") != 5)
+            throw new Exception("Missing font preparation guard or per-font probes");
         var asset = prepared.GetType("Terraria.Initializers.AssetInitializer").Methods.Single(m => m.Name == "LoadAsset");
         if (asset.Body.Instructions[0].Operand is not MethodReference pump ||
             pump.Name != nameof(IosNoJitBridge.OnStartupAssetRequest))
@@ -139,6 +145,8 @@ try
         string? file = Directory.EnumerateFiles(libraries, name.Name + ".dll", SearchOption.AllDirectories).FirstOrDefault();
         return file == null ? null : context.LoadFromAssemblyPath(file);
     };
+    FontCacheProbe.Check(Path.GetDirectoryName(source)!, temp.FullName, cold.CacheDirectory,
+        patched.LoadFromAssemblyPath(Path.Combine(libraries, "FNA", "1.0.0", "FNA.dll")));
     var game = patched.LoadFromAssemblyPath(cold.PatchedTmlPath);
     System.Runtime.CompilerServices.RuntimeHelpers.RunModuleConstructor(game.ManifestModule.ModuleHandle);
     var player = game.GetType("Terraria.Player", true)!;

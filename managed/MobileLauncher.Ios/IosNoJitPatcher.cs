@@ -19,7 +19,7 @@ public sealed record NoJitPatchResult(
 /// </summary>
 public static class IosNoJitPatcher
 {
-    private const string PatcherVersion = "tml-ios-nojit-v8";
+    private const string PatcherVersion = "tml-ios-nojit-v9";
     public const string ManaCostTarget = "Terraria.Player::GetManaCost(Terraria.Item)";
     private const string DetourError =
         "Runtime detours are unavailable on iOS in No-JIT (interpreter) mode. Enable JIT (StikDebug/TrollStore) to use this mod.";
@@ -454,6 +454,23 @@ public static class IosNoJitPatcher
         Trace("Terraria.ModLoader.ModLoader", "Load", 512, "Loading mods");
         Trace(main, "Draw", 1024, "First draw returned", after: true);
 
+        if (TryGetMethod(mod, assets, "LoadFonts", 1) is { HasBody: true } fonts)
+        {
+            // Each call leaves an asset on the stack for a field or array store.
+            var fontIL = fonts.Body.GetILProcessor();
+            var begin = ImportBridgeMethod(mod, nameof(IosNoJitBridge.BeginFont));
+            var end = ImportBridgeMethod(mod, nameof(IosNoJitBridge.EndFont));
+            foreach (var call in fonts.Body.Instructions.Where(i => i.OpCode == OpCodes.Call &&
+                i.Operand is MethodReference m && m.Name == "LoadAsset").ToArray())
+            {
+                if (call.Previous.Previous.Operand is not string name || !name.StartsWith("Fonts/")) continue;
+                fontIL.InsertBefore(call, Instruction.Create(OpCodes.Ldstr, name));
+                fontIL.InsertBefore(call, Instruction.Create(OpCodes.Call, begin));
+                fontIL.InsertAfter(call, Instruction.Create(OpCodes.Call, end));
+                count++;
+            }
+        }
+
         // The initial bulk request loop executes inside a single DrawSplash.
         // Allow UIKit to make progress between requests, never inside a GPU upload.
         if (TryGetMethod(mod, assets, "LoadAsset", 2) is { HasBody: true } loadAsset)
@@ -624,6 +641,12 @@ public static class IosNoJitPatcher
         if (moveNext is null || tick.Body.ExceptionHandlers.Count != 0)
             throw new NotSupportedException("Unrecognized deferred load loop.");
         ExpandShortBranches(tick.Body);
+        // Do not advance to synchronous font requests while the decoder works.
+        // Returning here keeps the real FNA event, draw and present loop running.
+        PrependInstructions(tick,
+            Instruction.Create(OpCodes.Call, ImportBridgeMethod(mod, nameof(IosNoJitBridge.WaitingForFonts))),
+            Instruction.Create(OpCodes.Brfalse, tick.Body.Instructions[0]),
+            Instruction.Create(OpCodes.Ret));
         var tickIl = tick.Body.GetILProcessor();
         // Keep the enumerator and returned bool on the evaluation stack.
         tickIl.InsertBefore(moveNext, Instruction.Create(OpCodes.Call,
@@ -632,12 +655,39 @@ public static class IosNoJitPatcher
         tickIl.InsertAfter(moveNext, dupResult);
         tickIl.InsertAfter(dupResult, Instruction.Create(OpCodes.Call,
             ImportBridgeMethod(mod, nameof(IosNoJitBridge.OnDeferredLoadStep))));
-        return 2;
+        return 3;
     }
 
     internal static int PatchReLogicModule(ModuleDefinition mod)
     {
         int count = 0;
+
+        if (TryGetMethod(mod, "ReLogic.Content.Sources.XnaDirectContentSource", "OpenStream", 1)
+            is { HasBody: true } open && open.ReturnType.FullName == "System.IO.Stream")
+        {
+            InsertBeforeEveryRet(open, Instruction.Create(OpCodes.Call,
+                ImportBridgeMethod(mod, nameof(IosNoJitBridge.ResolveFontStream))));
+            count++;
+        }
+        if (TryGetMethod(mod, "ReLogic.Graphics.DynamicSpriteFontReader", "Read", 2) is { HasBody: true } readFont)
+        {
+            var il = readFont.Body.GetILProcessor();
+            ExpandShortBranches(readFont.Body);
+            foreach (var instruction in readFont.Body.Instructions.Where(i =>
+                i.Operand is MethodReference m && m.Name == "ReadObject").ToArray())
+                il.InsertAfter(instruction, Instruction.Create(OpCodes.Call,
+                    ImportBridgeMethod(mod, nameof(IosNoJitBridge.PumpFontPage))));
+            count++;
+        }
+
+        // The outer AssetLoadException hides the content reader's original failure.
+        if (TryGetMethod(mod, "ReLogic.Content.ContentRejectionAssetReaderException", ".ctor", 1)
+            is { HasBody: true } rejection && rejection.Parameters[0].ParameterType.FullName == "System.Exception")
+        {
+            InsertBeforeEveryRet(rejection, Instruction.Create(OpCodes.Ldarg_1),
+                Instruction.Create(OpCodes.Call, ImportBridgeMethod(mod, nameof(IosNoJitBridge.OnReaderFailure))));
+            count++;
+        }
 
         // No-op IWindowService.SetIcon (default interface method and concrete implementations).
         foreach (var type in mod.GetTypes())
