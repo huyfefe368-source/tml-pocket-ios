@@ -2,6 +2,7 @@
 #include <SDL3/SDL.h>
 #include "ios_host.h"
 #include <cmath>
+#include <atomic>
 
 extern "C" {
 void TML_SDL_SendKey(int scancode, int down);
@@ -409,9 +410,19 @@ UIWindow* find_sdl_uiwindow() {
 @end
 
 static TmlNoJitTouchOverlay* g_overlay = nil;
+static UILabel* g_loadingLabel = nil;
+static std::atomic<unsigned> g_loadingGeneration{0};
+static std::atomic<unsigned> g_mainReply{0};
+
+static void clear_loading_label() {
+    ++g_loadingGeneration;
+    [g_loadingLabel removeFromSuperview];
+    g_loadingLabel = nil;
+}
 
 static int apply_touch_scene_on_main(int scene) {
     if (scene < 0) {
+        clear_loading_label();
         if (g_overlay) {
             [g_overlay releaseAllControls];
             [g_overlay removeFromSuperview];
@@ -441,6 +452,58 @@ static int apply_touch_scene_on_main(int scene) {
 }
 
 extern "C" {
+
+// Never call FNA.Tick, consume SDL events or synchronously dispatch to the
+// main queue from a content worker. Service at most one ready UIKit source.
+__attribute__((visibility("default"))) void tml_ios_pump_loading_ui() {
+    if ([NSThread isMainThread]) CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.0002, true);
+}
+
+// The launcher overlay belongs to a different UIWindow once SDL_ShowWindow
+// runs. Show real loading phases on the game window without taking focus.
+__attribute__((visibility("default"))) void tml_ios_loading_stage(const char* label) {
+    if (![NSThread isMainThread]) return;
+    if (!label) {
+        clear_loading_label();
+        return;
+    }
+    const unsigned generation = ++g_loadingGeneration;
+    NSString* phase = [NSString stringWithUTF8String:label];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 15 * NSEC_PER_SEC),
+                   dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        if (g_loadingGeneration.load() != generation) return;
+        NSString* line = [NSString stringWithFormat:@"[iOS Launch] Still at %@ after 15s", phase];
+        tml_pocket_managed_log(4, line.UTF8String);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (g_loadingGeneration.load() == generation) g_mainReply.store(generation);
+        });
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC),
+                       dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+            if (g_loadingGeneration.load() != generation) return;
+            tml_pocket_managed_log(4, g_mainReply.load() == generation
+                ? "[iOS Launch] Main queue responsive during loading"
+                : "[iOS Launch] Main queue did not respond within 2s");
+        });
+    });
+    UIWindow* win = find_sdl_uiwindow();
+    if (!win) return;
+    if (!g_loadingLabel) {
+        g_loadingLabel = [[UILabel alloc] init];
+        g_loadingLabel.userInteractionEnabled = NO;
+        g_loadingLabel.textAlignment = NSTextAlignmentCenter;
+        g_loadingLabel.textColor = UIColor.whiteColor;
+        g_loadingLabel.backgroundColor = [UIColor.blackColor colorWithAlphaComponent:0.65];
+        g_loadingLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightMedium];
+        g_loadingLabel.layer.cornerRadius = 9;
+        g_loadingLabel.clipsToBounds = YES;
+        g_loadingLabel.autoresizingMask = UIViewAutoresizingFlexibleTopMargin |
+            UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin;
+    }
+    g_loadingLabel.text = [phase stringByAppendingString:@"…"];
+    g_loadingLabel.frame = CGRectMake(CGRectGetMidX(win.bounds) - 105,
+        CGRectGetMaxY(win.bounds) - win.safeAreaInsets.bottom - 48, 210, 34);
+    [win addSubview:g_loadingLabel];
+}
 
 __attribute__((visibility("default"))) int tml_ios_set_nojit_touch_scene(int scene) {
     if ([NSThread isMainThread]) {

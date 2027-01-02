@@ -19,7 +19,7 @@ public sealed record NoJitPatchResult(
 /// </summary>
 public static class IosNoJitPatcher
 {
-    private const string PatcherVersion = "tml-ios-nojit-v7";
+    private const string PatcherVersion = "tml-ios-nojit-v8";
     public const string ManaCostTarget = "Terraria.Player::GetManaCost(Terraria.Item)";
     private const string DetourError =
         "Runtime detours are unavailable on iOS in No-JIT (interpreter) mode. Enable JIT (StikDebug/TrollStore) to use this mod.";
@@ -421,6 +421,45 @@ public static class IosNoJitPatcher
             InsertBeforeEveryRet(
                 loadContent,
                 Instruction.Create(OpCodes.Call, ImportBridgeMethod(mod, nameof(IosNoJitBridge.OnAfterLoadContent))));
+            count++;
+        }
+
+        // The first splash frame intentionally clears to black. Deferred work
+        // runs on subsequent Draw calls, after FNA's initial SDL event drain.
+        var stage = ImportBridgeMethod(mod, nameof(IosNoJitBridge.OnLaunchStage));
+        void Trace(string type, string name, int bit, string label, bool after = false)
+        {
+            if (TryGetMethod(mod, type, name) is not { HasBody: true } method) return;
+            Instruction[] code = [
+                Instruction.Create(OpCodes.Ldc_I4, bit),
+                Instruction.Create(OpCodes.Ldstr, label),
+                Instruction.Create(OpCodes.Call, stage)
+            ];
+            if (after) InsertBeforeEveryRet(method, code);
+            else PrependInstructions(method, code);
+            count++;
+        }
+
+        const string main = "Terraria.Main";
+        const string assets = "Terraria.Initializers.AssetInitializer";
+        Trace(main, "Update", 1, "First update");
+        Trace(main, "Draw", 2, "First draw");
+        Trace(main, "DrawSplash", 4, "Drawing splash");
+        Trace(assets, "LoadFonts", 8, "Loading fonts");
+        Trace(assets, "LoadTextures", 16, "Loading textures");
+        Trace(assets, "LoadSounds", 32, "Loading sounds");
+        Trace(main, "LoadMusic_InSteps", 64, "Loading music");
+        Trace(main, "PostContentLoadInitialize", 128, "Initializing game");
+        Trace(main, "DrawMenu", 256, "Menu draw returned", after: true);
+        Trace("Terraria.ModLoader.ModLoader", "Load", 512, "Loading mods");
+        Trace(main, "Draw", 1024, "First draw returned", after: true);
+
+        // The initial bulk request loop executes inside a single DrawSplash.
+        // Allow UIKit to make progress between requests, never inside a GPU upload.
+        if (TryGetMethod(mod, assets, "LoadAsset", 2) is { HasBody: true } loadAsset)
+        {
+            PrependInstructions(loadAsset, Instruction.Create(OpCodes.Call,
+                ImportBridgeMethod(mod, nameof(IosNoJitBridge.OnStartupAssetRequest))));
             count++;
         }
 

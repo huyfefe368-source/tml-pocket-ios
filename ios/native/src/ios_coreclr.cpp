@@ -535,6 +535,7 @@ __attribute__((visibility("default"))) int tml_ios_launch_game(
     }
 
     configure_common_env(app_bundle_dir, docs_dir, cache_dir, effective_interp);
+    SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
     SDL_SetHint("TML_IOS_EXPLICIT_IME", "0");
     setenv("TML_TMODLOADER_ASSEMBLY", tml_assembly_path, 1);
     setenv("TML_ANDROID_CONTENT", terraria_content_dir, 1);

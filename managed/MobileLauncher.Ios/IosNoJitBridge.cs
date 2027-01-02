@@ -30,6 +30,10 @@ public static class IosNoJitBridge
     private static bool _warnedMapShrink;
     private static bool _maxScreenRaised;
     private static bool _startupHidden;
+    private static int _launchStages;
+    private static int _splashFrames;
+    private static int _assetRequests;
+    private static long _lastUiPump;
 
     // Cached reflection handles for Terraria.Main mapTarget Jetsam cleanup.
     private static FieldInfo? _clearMapField;
@@ -103,6 +107,8 @@ public static class IosNoJitBridge
 
     public static void AttachGameAssembly(Assembly gameAssembly)
     {
+        _launchStages = _splashFrames = _assetRequests = 0;
+        _lastUiPump = Environment.TickCount64;
         _gameAssembly = gameAssembly ?? throw new ArgumentNullException(nameof(gameAssembly));
         _mapFieldsResolved = false;
         _sceneFieldsResolved = false;
@@ -325,6 +331,37 @@ public static class IosNoJitBridge
         throw new InvalidOperationException(string.IsNullOrWhiteSpace(message) ? "tModLoader fatal exit." : message);
     }
 
+    [DllImport("main", EntryPoint = "tml_ios_loading_stage")]
+    private static extern void NativeLoadingStage([MarshalAs(UnmanagedType.LPUTF8Str)] string? label);
+
+    [DllImport("main", EntryPoint = "tml_ios_pump_loading_ui")]
+    private static extern void NativePumpLoadingUi();
+
+    public static void OnStartupAssetRequest()
+    {
+        if (_deferredLoadComplete || (++_assetRequests & 63) != 0) return;
+        if ((_assetRequests & 2047) == 0)
+            Console.WriteLine($"[iOS Launch] Asset requests: {_assetRequests}");
+        long now = Environment.TickCount64;
+        if (now - _lastUiPump < 50) return;
+        _lastUiPump = now;
+        NativePumpLoadingUi();
+    }
+
+    public static void OnLaunchStage(int bit, string label)
+    {
+        // DrawSplash advances the deferred asset iterator one step per frame.
+        if (bit == 4 && ++_splashFrames is 2 or 60 or 600 or 3600)
+            Console.WriteLine($"[iOS Launch] Splash frame {_splashFrames}, managed={GC.GetTotalMemory(false) >> 20} MiB");
+
+        if ((Volatile.Read(ref _launchStages) & bit) != 0 ||
+            (Interlocked.Or(ref _launchStages, bit) & bit) != 0) return;
+        Console.WriteLine($"[iOS Launch] {label}");
+        // Mod loading can run on a worker. Keep UIKit on the game thread.
+        if (bit is 512 or 1024 || (bit != 256 && (_launchStages & 256) != 0)) return;
+        NativeLoadingStage(bit == 256 ? null : label);
+    }
+
     public static void OnAfterLoadContent()
     {
         var mainType = _gameAssembly?.GetType("Terraria.Main", throwOnError: false);
@@ -344,6 +381,7 @@ public static class IosNoJitBridge
         // Allow mobile Retina display resolutions without clamping below native size.
         EnsureRetinaMaxScreenBounds();
         HideStartupStatusOnce();
+        NativeLoadingStage("Starting game loop");
 
         var gcInfo = GC.GetGCMemoryInfo();
         Console.WriteLine(

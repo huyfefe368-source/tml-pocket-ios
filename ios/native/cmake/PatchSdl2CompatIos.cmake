@@ -106,3 +106,38 @@ if(EXISTS "${CMAKE_FILE}")
     file(WRITE "${CMAKE_FILE}" "${CMAKE_CONTENT}")
     message(STATUS "Replaced macOS AppKit/Cocoa linker flags with Foundation for iOS")
 endif()
+
+# SDL3 text events are enabled independently of keyboard focus. In the pinned
+# compat layer SDL_IsTextInputActive() just tests that event mask. Inheriting it
+# when FNA creates its hidden window focuses UIKit's text field on first show.
+# Explicit SDL_StartTextInput and the game's IME bridge still work normally.
+if(NOT COMPAT_CONTENT MATCHES "TML_IOS_EXPLICIT_TEXT_INPUT")
+    set(AUTO_INPUT [=[    if (SDL_IsTextInputActive()) {
+        StartTextInputForWindow(window);
+    }]=])
+    string(FIND "${COMPAT_CONTENT}" "${AUTO_INPUT}" INPUT_POS)
+    if(INPUT_POS EQUAL -1)
+        message(FATAL_ERROR "PatchSdl2CompatIos: missing FinishWindowCreation input block")
+    endif()
+    string(REPLACE "${AUTO_INPUT}" "    /* TML_IOS_EXPLICIT_TEXT_INPUT */ (void)window;"
+           COMPAT_CONTENT "${COMPAT_CONTENT}")
+    file(WRITE "${COMPAT_FILE}" "${COMPAT_CONTENT}")
+endif()
+
+# UIKit owns landscape rotation. FNA 23.10 treats each queued orientation
+# (including portrait from launcher startup) as a full GPU reset. Keep real
+# display hotplug and window resize events, including iPad size changes.
+if(NOT COMPAT_CONTENT MATCHES "TML_IOS_FIXED_LANDSCAPE")
+    set(ORIENTATION_CASE [=[        case SDL_EVENT_DISPLAY_ORIENTATION:
+        case SDL_EVENT_DISPLAY_ADDED:]=])
+    string(FIND "${COMPAT_CONTENT}" "${ORIENTATION_CASE}" ORIENTATION_POS)
+    if(ORIENTATION_POS EQUAL -1)
+        message(FATAL_ERROR "PatchSdl2CompatIos: missing display event switch")
+    endif()
+    string(REPLACE "${ORIENTATION_CASE}" [=[        case SDL_EVENT_DISPLAY_ORIENTATION:
+            /* TML_IOS_FIXED_LANDSCAPE */
+            post_event = false;
+            break;
+        case SDL_EVENT_DISPLAY_ADDED:]=] COMPAT_CONTENT "${COMPAT_CONTENT}")
+    file(WRITE "${COMPAT_FILE}" "${COMPAT_CONTENT}")
+endif()

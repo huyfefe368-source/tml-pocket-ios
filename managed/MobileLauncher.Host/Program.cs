@@ -142,7 +142,8 @@ int RunHost(string[] launchArgs)
             $"gcHardLimit={Environment.GetEnvironmentVariable("DOTNET_GCHeapHardLimit") ?? "<auto>"}");
         Console.Out.Flush();
         bridge.SetStartupStatus(
-            "正在进入游戏",
+            isIos ? "Launching tModLoader" : "正在进入游戏",
+            isIos ? (noJit ? "Preparing interpreter patches and loading game content…" : "Loading game content with RyuJIT…") :
             noJit ? "正在准备无 JIT 补丁缓存并加载 tModLoader…" : "正在加载 tModLoader (RyuJIT)，等待游戏画面…",
             -1);
         return new MobileLauncher.Bootstrap.GameBootstrap(bridge).LaunchManagedGame(assemblyPath, launchArgs);

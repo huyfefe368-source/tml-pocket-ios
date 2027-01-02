@@ -9,10 +9,11 @@ import tempfile
 src, patch, cmake, cc = sys.argv[1:]
 metal = Path("src/gpu/metal/SDL_gpu_metal.m")
 uikit = Path("src/video/uikit/SDL_uikitviewcontroller.m")
+events = Path("src/video/uikit/SDL_uikitevents.m")
 
 with tempfile.TemporaryDirectory(prefix="tml-sdl-ios-") as tmp:
     root = Path(tmp)
-    for f in (metal, uikit):
+    for f in (metal, uikit, events):
         (root / f).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(Path(src) / f, root / f)
 
@@ -20,7 +21,7 @@ with tempfile.TemporaryDirectory(prefix="tml-sdl-ios-") as tmp:
         subprocess.run(args, cwd=root, check=True)
 
     def hashes():
-        return [hashlib.sha256((root / f).read_bytes()).digest() for f in (metal, uikit)]
+        return [hashlib.sha256((root / f).read_bytes()).digest() for f in (metal, uikit, events)]
 
     run(cmake, "-P", patch)
     first = hashes()
@@ -28,6 +29,7 @@ with tempfile.TemporaryDirectory(prefix="tml-sdl-ios-") as tmp:
     run(cmake, "-DTML_IOS_CHECK_ONLY=ON", "-P", patch)
     assert hashes() == first, "Patching on each configure must be idempotent"
 
+    assert (root / events).read_text().count("CFAbsoluteTimeGetCurrent() < tmlPumpDeadline") == 2
     source = (root / metal).read_text()
     acquire = source.split("static bool METAL_INTERNAL_AcquireSwapchainTexture(", 1)[1]
     pre, acquire = acquire.split("windowData->drawable = [windowData->layer nextDrawable];", 1)

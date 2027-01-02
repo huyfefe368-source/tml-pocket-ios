@@ -3,7 +3,8 @@
 # 2. Keep UIKit software keyboard textField focusable (1x1 alpha=0.02 instead of hidden=YES).
 
 if(TML_IOS_CHECK_ONLY)
-    foreach(pair IN ITEMS "src/gpu/metal/SDL_gpu_metal.m|TML_IOS_FIRST_PRESENT displayed count="
+    foreach(pair IN ITEMS "src/video/uikit/SDL_uikitevents.m|tmlPumpDeadline"
+                          "src/gpu/metal/SDL_gpu_metal.m|TML_IOS_FIRST_PRESENT displayed count="
                           "src/video/uikit/SDL_uikitviewcontroller.m|TML_IOS_IME implicit keyboard suppressed"
                           "src/gpu/metal/SDL_gpu_metal.m|TML_IOS_NO_DRAWABLE")
         string(REPLACE "|" ";" pair "${pair}")
@@ -212,4 +213,21 @@ if(IME_PATCHED EQUAL -1)
     string(REPLACE "${IME_STOP_ANCHOR}" "${IME_STOP_PATCH}" IME_CONTENT "${IME_CONTENT}")
     file(WRITE "${UIKIT_FILE}" "${IME_CONTENT}")
     message(STATUS "Patched UIKit explicit software keyboard policy")
+endif()
+
+# Do not let a continuous stream of UIKit sources starve FNA.Update/Draw.
+set(EVENT_FILE "src/video/uikit/SDL_uikitevents.m")
+file(READ "${EVENT_FILE}" EVENTS)
+if(NOT EVENTS MATCHES "tmlPumpDeadline")
+    string(REPLACE "    SInt32 result;" "    SInt32 result;\n    const CFTimeInterval tmlPumpDeadline = CFAbsoluteTimeGetCurrent() + 0.003;"
+           EVENTS "${EVENTS}")
+    string(REPLACE "while (result == kCFRunLoopRunHandledSource);"
+           "while (result == kCFRunLoopRunHandledSource && CFAbsoluteTimeGetCurrent() < tmlPumpDeadline);"
+           EVENTS "${EVENTS}")
+    string(REGEX MATCHALL "tmlPumpDeadline" MATCHES_FOUND "${EVENTS}")
+    list(LENGTH MATCHES_FOUND MATCH_COUNT)
+    if(NOT MATCH_COUNT EQUAL 3)
+        message(FATAL_ERROR "PatchSdl3Ios: unexpected UIKit event pump")
+    endif()
+    file(WRITE "${EVENT_FILE}" "${EVENTS}")
 endif()

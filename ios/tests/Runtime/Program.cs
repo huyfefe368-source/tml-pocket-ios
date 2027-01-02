@@ -114,6 +114,24 @@ try
     IosNoJitBridge.OnGameUpdateSucceeded();
     IosNoJitBridge.OnGameUpdateException(new InvalidOperationException("fixture transient failure"));
     Console.WriteLine("PASS startup update exception reporting and escape, post-start recovery");
+    using (var prepared = ModuleDefinition.ReadModule(cold.PatchedTmlPath))
+    {
+        var asset = prepared.GetType("Terraria.Initializers.AssetInitializer").Methods.Single(m => m.Name == "LoadAsset");
+        if (asset.Body.Instructions[0].Operand is not MethodReference pump ||
+            pump.Name != nameof(IosNoJitBridge.OnStartupAssetRequest))
+            throw new Exception("Missing UI yield between asset requests");
+        var stages = prepared.Types.SelectMany(t => t.Methods)
+            .Where(m => m.HasBody)
+            .SelectMany(m => m.Body.Instructions.Where(i =>
+                i.Operand is MethodReference r && r.Name == nameof(IosNoJitBridge.OnLaunchStage))
+                .Select(i => (m.Name, Bit: (int)i.Previous.Previous.Operand))).ToHashSet();
+        if (!stages.SetEquals(new (string, int)[] {
+            ("Update", 1), ("Draw", 2), ("DrawSplash", 4), ("LoadFonts", 8),
+            ("LoadTextures", 16), ("LoadSounds", 32), ("LoadMusic_InSteps", 64),
+            ("PostContentLoadInitialize", 128), ("DrawMenu", 256), ("Load", 512), ("Draw", 1024)
+        })) throw new Exception("Missing launch probes: " + string.Join(", ", stages));
+        Console.WriteLine("PASS iOS startup, deferred assets, splash, mod and menu probes");
+    }
     var patched = new AssemblyLoadContext("prepared-hook", isCollectible: true);
     var libraries = Path.Combine(Path.GetDirectoryName(source)!, "Libraries");
     patched.Resolving += (context, name) =>

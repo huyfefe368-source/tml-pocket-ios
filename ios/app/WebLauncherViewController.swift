@@ -718,6 +718,7 @@ final class WebLauncherViewController: UIViewController, WKScriptMessageHandler,
         updateStartupOverlay(title: "Launching tModLoader", detail: interpMode == 3 ? "CoreCLR interpreter · Limited mod hooks" : "Initializing CoreCLR & Metal...", progress: -1)
         state.appendLog("[WebLauncher] Launching \(tmlDll.path) with Content=\(contentDir.path)")
 
+        view.endEditing(true)
         prepareGameLandscape { [weak self] ready in
             guard let self = self else { return }
             guard ready else {
