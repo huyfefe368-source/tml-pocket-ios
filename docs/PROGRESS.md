@@ -111,3 +111,7 @@ Commit 1711718 passed portable Linux tests and macOS device packaging in [Action
 - Fix SDL's temporary nil Metal drawable path so FNA can skip that frame and retry. Prevent SDL2 compatibility's implicit text registration from making UIKit show the keyboard; explicit text input remains available.
 - Instrument the actual tML deferred content and update paths. The upstream Main.Update catch otherwise discards exceptions without logging. Log the first exception in a sequence and surface persistent failures before deferred loading completes. Bump the No-JIT cache version so the new IL is applied.
 - Test gates: portable Linux suite and pinned SDL patch contract; macOS packaging and a fresh device launch are required. On device, check deferred-load completion, repeated displayed counts, menu/world entry and save/reopen. A single displayed drawable is not gameplay proof.
+
+#### Build 18 CI evidence
+
+Commit 67add13 passed Linux (including the SDL nil-drawable contract and startup exception/deferred-load checks) and macOS packaging in [Actions run 53304119548](https://github.com/huyfefe368-source/tml-pocket-ios/actions/runs/53304119548). The downloaded Build 18 IPA passed ZIP and SHA-256 verification: 6a8ba5b3e713b2726bf00dd16c3cef5637800583fb260ac548ed70655f5255cf. Physical iPhone game entry remains unverified.
