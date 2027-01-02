@@ -352,9 +352,10 @@ public sealed class TmlLoaderEntrypoint
                     else if (AndroidDisplayResolution.IsValidScalePercent(targetPercent) &&
                              targetPercent < AndroidDisplayResolution.MaxScalePercent)
                     {
-                        (normW, normH) = AndroidDisplayResolution.Scale(normW, normH, targetPercent, 800, 720);
+                        (normW, normH) = AndroidDisplayResolution.ScaleIos(normW, normH, targetPercent, 800, 720);
                     }
 
+                    Console.WriteLine($"[iOS Render] Display {rawW}x{rawH}, requested game buffer {normW}x{normH}");
                     _lastW = rawW;
                     _lastH = rawH;
                     _cachedW = normW;

@@ -1,3 +1,4 @@
+using MobileLauncher.Bootstrap.Platform;
 using MobileLauncher.Host;
 using System.Runtime.InteropServices;
 using System.Runtime.Loader;
@@ -7,6 +8,19 @@ using Mono.Cecil;
 Console.WriteLine($"Hello from {RuntimeInformation.FrameworkDescription} {RuntimeInformation.ProcessArchitecture}");
 if (GetPid() != Environment.ProcessId) throw new Exception("Native process ID mismatch");
 Console.WriteLine("PASS libc P/Invoke");
+foreach (var (w, h) in new[] { (2688, 1242), (2732, 2048), (1194, 834), (1280, 720) })
+{
+    foreach (int percent in new[] { 65, 80, 100 })
+    {
+        var (x, y) = AndroidDisplayResolution.ScaleIos(w, h, percent, 800, 720);
+        if ((x | y) % 2 != 0 || x > w || y > h || y < 720 ||
+            Math.Abs(x - y * ((double)w / h)) > 4 || (percent == 100 && (x, y) != (w, h)))
+            throw new Exception($"Invalid render size {x}x{y} for {w}x{h} at {percent}%");
+    }
+}
+if (AndroidDisplayResolution.ScaleIos(2688, 1242, 65, 800, 720) != (1748, 808))
+    throw new Exception("Unexpected iPhone 11 Pro Max render size");
+Console.WriteLine("PASS iOS render sizes at 65%, 80% and native scale");
 IosSelfTest.VerifyDynamicCode();
 IosSelfTest.VerifyManagedHookSlot();
 IosSelfTest.VerifyNativeHooks();

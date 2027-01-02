@@ -53,3 +53,11 @@ Ran one fresh Linux x64 .NET 10 process per trial, three times per implementatio
 | Metadata lookup | 0 | 0.41 MiB | 45.2 ms |
 
 The release contains 192 DLL files. The prior ordering selected runtimes/win for System.Windows.Extensions. The revised lookup selects the portable lib/net8.0 implementation. Allocation counts measure this lookup only. They cannot predict peak device memory, game FPS or time to menu. The .NET 11 Linux integration probe repeats the four requests and checks that no FNA, ReLogic or Steamworks assembly was loaded by the lookup.
+
+## congcq/HynisJE renderer and runtime review
+
+Reviewed [85135d1](https://github.com/congcq/HynisJE/tree/85135d179cd7c57693f63d92327ffca1a75dd47b) on main, GPL v3. JavaLauncher.m starts a JVM through JLI_Launch. The debugger check in Natives/utils.m cannot prove that CoreCLR can execute a managed body on iOS 18. Diagnostics now distinguish CS_DEBUGGED from a successful managed DynamicMethod test. Interpreter mode skips that test.
+
+Natives/egl_bridge.m selects GL4ES for GL 1/2 or unspecified Auto, MobileGlues for newer major hints, and offers explicit GL4Metal, ANGLE and OSMesa/Zink paths. The GL4Metal bridge dynamically loads a bundled library. No binary or bridge code was imported. This project uses FNA3D's SDL GPU backend with the metal hint and MojoShader's Metal profile. SDL_uikitmetalview.m owns drawable resizing.
+
+SurfaceViewController.m distinguishes physical size, scaled even dimensions and touch coordinates. Adapted even game-buffer sizing for scaled iOS targets while retaining SDL window coordinates for normalized pointer events. Added early native FNA3D logs and checks for SDL drawable and FNA3D backbuffer sizes before the red/cyan readback. A hidden window readback cannot establish onscreen presentation.

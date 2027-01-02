@@ -172,7 +172,9 @@ public sealed class ImportedGameCompatibility : IDisposable
                         else if (AndroidDisplayResolution.IsValidScalePercent(targetPercent) &&
                                  targetPercent < AndroidDisplayResolution.MaxScalePercent)
                         {
-                            (normW, normH) = AndroidDisplayResolution.Scale(normW, normH, targetPercent, cachedMinW, cachedMinH);
+                            (normW, normH) = IsIosRuntime()
+                                ? AndroidDisplayResolution.ScaleIos(normW, normH, targetPercent, cachedMinW, cachedMinH)
+                                : AndroidDisplayResolution.Scale(normW, normH, targetPercent, cachedMinW, cachedMinH);
                         }
 
                         lastDisplayW = rawW;

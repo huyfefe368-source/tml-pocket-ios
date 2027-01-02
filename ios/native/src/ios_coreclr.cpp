@@ -161,6 +161,17 @@ void preload_framework_dylibs(const std::string& frameworks_dir) {
             std::string rpath = std::string("@rpath/") + name;
             handle = dlopen(rpath.c_str(), RTLD_NOW | RTLD_GLOBAL);
         }
+        if (handle && std::strcmp(name, "libFNA3D.dylib") == 0) {
+            // Capture driver selection before FNA installs its managed callbacks.
+            using Log = void (*)(const char*);
+            using Hook = void (*)(Log, Log, Log);
+            auto hook = reinterpret_cast<Hook>(dlsym(handle, "FNA3D_HookLogFunctions"));
+            if (hook) {
+                hook([](const char* s) { tml_pocket_managed_log(4, s); },
+                     [](const char* s) { tml_pocket_managed_log(5, s); },
+                     [](const char* s) { tml_pocket_managed_log(6, s); });
+            }
+        }
         if (!handle) {
             const char* detail = dlerror();
             std::string msg = std::string("[iOS CoreCLR] Optional preload note for ") + name + ": " + (detail ? detail : "not found");

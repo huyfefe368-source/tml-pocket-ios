@@ -27,6 +27,16 @@ public static class AndroidDisplayResolution
         return width >= height ? (width, height) : (height, width);
     }
 
+    // SDL owns the drawable. Only size the game's render target here.
+    internal static (int Width, int Height) ScaleIos(int width, int height, int percent, int minWidth, int minHeight)
+    {
+        var (w, h) = Scale(width, height, percent, minWidth, minHeight);
+        if (w == width && h == height) return (w, h);
+        static int Even(int pixels, int minimum, int maximum) =>
+            pixels % 2 == 0 ? pixels : pixels > minimum ? pixels - 1 : Math.Min(maximum, pixels + 1);
+        return (Even(w, minWidth, width), Even(h, minHeight, height));
+    }
+
     public static (int Width, int Height) Scale(int width, int height, int percent, int minWidth, int minHeight)
     {
         if (width <= 0 || height <= 0)

@@ -27,7 +27,7 @@ public static class IosSelfTest
             $"[INFO] Framework={RuntimeInformation.FrameworkDescription} " +
             $"OS={RuntimeInformation.OSDescription} " +
             $"Arch={RuntimeInformation.ProcessArchitecture} " +
-            $"JIT={(jit ? "ACTIVE" : "INACTIVE")} " +
+            $"CS_DEBUGGED={(jit ? "set" : "unset")} " +
             $"InterpMode={Environment.GetEnvironmentVariable("DOTNET_InterpMode") ?? "<default>"} " +
             $"NoJitMode={(noJit ? "ON" : "OFF")}");
 
@@ -62,8 +62,11 @@ public static class IosSelfTest
             Console.WriteLine("[PASS] Cache write/read/delete");
             if (!noJit)
             {
+                Console.WriteLine("[Self-Test] Checking managed native compilation and dynamic execution");
+                if (!RuntimeFeature.IsDynamicCodeCompiled)
+                    throw new PlatformNotSupportedException("Runtime lacks managed native compilation");
                 VerifyDynamicCode();
-                Console.WriteLine("[PASS] DynamicMethod executed");
+                Console.WriteLine("[PASS] RyuJIT mode, DynamicMethod returned 42");
             }
             else Console.WriteLine("[SKIP] DynamicMethod in interpreter mode");
         }
@@ -164,6 +167,14 @@ public static class IosSelfTest
                     string sdlErr = Marshal.PtrToStringUTF8(SdlGetError()) ?? "none";
                     throw new InvalidOperationException($"FNA3D_CreateDevice returned null (Metal/SDL_GPU init failed; SDL_GetError={sdlErr})");
                 }
+
+                Fna3dGetDrawableSize(win, out int dw, out int dh);
+                Fna3dGetBackbufferSize(dev, out int bw, out int bh);
+                Console.WriteLine($"[iOS Render] SDL drawable {dw}x{dh}, FNA3D backbuffer {bw}x{bh}");
+                if (bw != 640 || bh != 360)
+                    throw new InvalidOperationException($"Expected 640x360 test backbuffer, got {bw}x{bh}");
+                if (dw <= 0 || dh <= 0)
+                    Console.WriteLine("[WARN] Hidden window has no drawable yet. Testing offscreen readback only.");
 
                 VerifyClear(dev, 1, 0, 0);
                 VerifyClear(dev, 0, 1, 1);
@@ -454,6 +465,12 @@ public static class IosSelfTest
 
     [DllImport("FNA3D", EntryPoint = "FNA3D_CreateDevice", CallingConvention = CallingConvention.Cdecl)]
     private static extern IntPtr Fna3dCreateDevice(ref Fna3dPresentationParameters presentationParameters, byte debugMode);
+
+    [DllImport("FNA3D", EntryPoint = "FNA3D_GetDrawableSize", CallingConvention = CallingConvention.Cdecl)]
+    private static extern void Fna3dGetDrawableSize(IntPtr window, out int width, out int height);
+
+    [DllImport("FNA3D", EntryPoint = "FNA3D_GetBackbufferSize", CallingConvention = CallingConvention.Cdecl)]
+    private static extern void Fna3dGetBackbufferSize(IntPtr device, out int width, out int height);
 
     [DllImport("FNA3D", EntryPoint = "FNA3D_DestroyDevice", CallingConvention = CallingConvention.Cdecl)]
     private static extern void Fna3dDestroyDevice(IntPtr device);
