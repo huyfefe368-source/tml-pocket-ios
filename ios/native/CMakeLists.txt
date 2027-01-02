@@ -19,7 +19,6 @@ FetchContent_Declare(
     SDL3
     URL https://codeload.github.com/RotatingArtDev/SDL/zip/8cddfc209463f76072304c0425024fed47c69361
     URL_HASH SHA256=0eb11d4e57e48d4fdf595849f80b5a669369e3c1c6f1235546c67cc366f734db
-    PATCH_COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/PatchSdl3Ios.cmake"
 )
 if(DEFINED ENV{TML_SDL3_SOURCE_DIR} AND NOT "$ENV{TML_SDL3_SOURCE_DIR}" STREQUAL "")
     set(FETCHCONTENT_SOURCE_DIR_SDL3 "$ENV{TML_SDL3_SOURCE_DIR}" CACHE PATH "Local SDL3 source override" FORCE)
@@ -40,6 +39,20 @@ set(SDL_VIDEO_OPENGL_ES2 OFF CACHE BOOL "" FORCE)
 set(SDL_VIDEO_OPENGL_EGL OFF CACHE BOOL "" FORCE)
 set(SDL_HIDAPI_LIBUSB OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(SDL3)
+
+# FetchContent's download stamps don't track edits to patch scripts. Apply on
+# configure before compilation, even if a previous build populated SDL already.
+set(_tml_sdl_patch "${CMAKE_CURRENT_SOURCE_DIR}/cmake/PatchSdl3Ios.cmake")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_tml_sdl_patch}")
+if(FETCHCONTENT_SOURCE_DIR_SDL3)
+    # A developer's external checkout may be shared or read-only. Verify it,
+    # but do not silently edit it; the patch can be applied to a local copy.
+    execute_process(COMMAND "${CMAKE_COMMAND}" -DTML_IOS_CHECK_ONLY=ON -P "${_tml_sdl_patch}"
+        WORKING_DIRECTORY "${sdl3_SOURCE_DIR}" COMMAND_ERROR_IS_FATAL ANY)
+else()
+    execute_process(COMMAND "${CMAKE_COMMAND}" -P "${_tml_sdl_patch}"
+        WORKING_DIRECTORY "${sdl3_SOURCE_DIR}" COMMAND_ERROR_IS_FATAL ANY)
+endif()
 
 # Export internal SDL3 keyboard/mouse state injection for iOS No-JIT virtual touch controls.
 target_sources(SDL3-shared PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/ios_sdl_input.c")

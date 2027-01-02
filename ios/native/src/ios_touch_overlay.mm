@@ -315,7 +315,7 @@ UIWindow* find_sdl_uiwindow() {
         _kbBtn.layer.cornerRadius = 10;
         _kbBtn.onTap = ^{
             SDL_Window* win = find_sdl_window();
-            BOOL active = win != nullptr && SDL_TextInputActive(win);
+            BOOL active = win != nullptr && SDL_ScreenKeyboardShown(win);
             tml_pocket_bridge_set_ime_visible(active ? 0 : 1);
         };
 

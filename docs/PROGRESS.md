@@ -104,3 +104,10 @@ Next device verification must capture a fresh launch.log and, if the process ter
 #### Build 17 CI evidence
 
 Commit 1711718 passed portable Linux tests and macOS device packaging in [Actions run 53301816356](https://github.com/huyfefe368-source/tml-pocket-ios/actions/runs/53301816356). The downloaded ad-hoc IPA has CFBundleVersion 17 and SHA-256 c0729145ed87af02d2781c5f4520530ac1de7f750b10ab468c8cae4ca45f1d30; ZIP integrity and checksum verified. Device retest is pending. This is not proof of visible gameplay or native JIT.
+
+### Build 17 device follow-up — local candidate, 2027-01-02
+
+- The new device log reaches `TML_IOS_FIRST_PRESENT displayed` once and reports a UIKit keyboard notification. It does not establish a game menu, sustained frame loop, or the root cause of the black screen.
+- Fix SDL's temporary nil Metal drawable path so FNA can skip that frame and retry. Prevent SDL2 compatibility's implicit text registration from making UIKit show the keyboard; explicit text input remains available.
+- Instrument the actual tML deferred content and update paths. The upstream Main.Update catch otherwise discards exceptions without logging. Log the first exception in a sequence and surface persistent failures before deferred loading completes. Bump the No-JIT cache version so the new IL is applied.
+- Test gates: portable Linux suite and pinned SDL patch contract; macOS packaging and a fresh device launch are required. On device, check deferred-load completion, repeated displayed counts, menu/world entry and save/reopen. A single displayed drawable is not gameplay proof.

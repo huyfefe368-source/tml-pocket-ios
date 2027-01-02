@@ -310,7 +310,12 @@ __attribute__((visibility("default"))) int tml_pocket_bridge_set_ime_visible(int
             return;
         }
         bool was_active = SDL_TextInputActive(win);
-        if (was_active == (visible != 0)) return;
+        // A suppressed implicit SDL registration still sets TextInputActive.
+        // Restart it on an explicit show so UIKit receives its responder call.
+        const bool explicit_ime = SDL_GetHintBoolean("TML_IOS_EXPLICIT_IME", true);
+        if (visible && was_active && explicit_ime && SDL_ScreenKeyboardShown(win)) return;
+        if (was_active) SDL_StopTextInput(win);
+        SDL_SetHint("TML_IOS_EXPLICIT_IME", visible ? "1" : "0");
         tml_pocket_managed_log(4, visible ? "[iOS IME] SDL start requested" : "[iOS IME] SDL stop requested");
         if (visible) {
             // Ensure SDL text events are enabled even if sdl2-compat's SDL_StopTextInput disabled them.
@@ -327,8 +332,6 @@ __attribute__((visibility("default"))) int tml_pocket_bridge_set_ime_visible(int
                 const char* err = SDL_GetError();
                 tml_pocket_managed_log(4, (std::string("[iOS IME] SDL_StartTextInput returned false: ") + (err ? err : "unknown")).c_str());
             }
-        } else {
-            SDL_StopTextInput(win);
         }
     };
     if ([NSThread isMainThread]) {

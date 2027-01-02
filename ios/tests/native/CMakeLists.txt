@@ -18,6 +18,11 @@ enable_testing()
 add_test(NAME input_audio_msl COMMAND probe)
 set_tests_properties(input_audio_msl PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy")
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_test(NAME sdl_ios_patch_contract
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/check_sdl_ios.py"
+                "${sdl3_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/../../native/cmake/PatchSdl3Ios.cmake"
+                "${CMAKE_COMMAND}" "${CMAKE_C_COMPILER}")
     enable_language(CXX)
     add_executable(host_probe host.cpp ../../native/src/tmod_header.c)
     target_include_directories(host_probe PRIVATE ../../native/include)

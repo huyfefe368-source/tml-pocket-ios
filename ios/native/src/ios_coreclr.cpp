@@ -3,6 +3,7 @@
 #define SDL_MAIN_HANDLED
 #include <SDL3/SDL_main.h>
 #include <SDL3/SDL_log.h>
+#include <SDL3/SDL_hints.h>
 
 #include <cstdint>
 #include <cstdio>
@@ -73,7 +74,8 @@ void* g_previous_sdl_log_userdata = nullptr;
 bool g_sdl_log_installed = false;
 
 void SDLCALL ios_sdl_log(void* userdata, int category, SDL_LogPriority priority, const char* message) {
-    if (message && std::strncmp(message, "TML_IOS_FIRST_PRESENT", 21) == 0) {
+    if (message && (std::strncmp(message, "TML_IOS_FIRST_PRESENT", 21) == 0 ||
+                    std::strncmp(message, "TML_IOS_IME", 11) == 0)) {
         tml_pocket_managed_log(4, message);
     }
     if (g_previous_sdl_log) g_previous_sdl_log(userdata, category, priority, message);
@@ -533,6 +535,7 @@ __attribute__((visibility("default"))) int tml_ios_launch_game(
     }
 
     configure_common_env(app_bundle_dir, docs_dir, cache_dir, effective_interp);
+    SDL_SetHint("TML_IOS_EXPLICIT_IME", "0");
     setenv("TML_TMODLOADER_ASSEMBLY", tml_assembly_path, 1);
     setenv("TML_ANDROID_CONTENT", terraria_content_dir, 1);
     std::string terraria_root = fs::path(terraria_content_dir).parent_path().string();

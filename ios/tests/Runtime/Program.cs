@@ -84,6 +84,36 @@ try
     var warm = IosNoJitPatcher.PrepareCachedAssemblies(source, temp.FullName, AppContext.BaseDirectory);
     if (cold.CacheHit || cold.AppliedPatches == 0 || !warm.CacheHit || warm.PatchedTmlPath != cold.PatchedTmlPath)
         throw new Exception("Unexpected cache state");
+    using (var patchedMetadata = AssemblyDefinition.ReadAssembly(cold.PatchedTmlPath))
+    {
+        var update = patchedMetadata.MainModule.GetType("Terraria.Main").Methods.Single(m => m.Name == "Update" && m.Parameters.Count == 1);
+        var calls = update.Body.Instructions.Where(i => i.Operand is Mono.Cecil.MethodReference)
+            .Select(i => ((Mono.Cecil.MethodReference)i.Operand).Name).ToArray();
+        if (!calls.Contains("OnGameUpdateException") || !calls.Contains("OnGameUpdateSucceeded"))
+            throw new Exception("Missing game update failure instrumentation");
+        var tick = patchedMetadata.MainModule.GetType("Terraria.Main").Methods.Single(m => m.Name == "TickLoadProcess");
+        var tickCalls = tick.Body.Instructions.Where(i => i.Operand is Mono.Cecil.MethodReference)
+            .Select(i => ((Mono.Cecil.MethodReference)i.Operand).Name).ToArray();
+        if (!tickCalls.Contains("OnDeferredLoadBeginning") || !tickCalls.Contains("OnDeferredLoadStep"))
+            throw new Exception("Missing deferred load instrumentation");
+        var handler = update.Body.ExceptionHandlers.Single(h => h.CatchType?.FullName == "System.Exception");
+        if (handler.HandlerStart.OpCode != Mono.Cecil.Cil.OpCodes.Dup || handler.TryEnd != handler.HandlerStart)
+            throw new Exception("Invalid update catch instrumentation boundary");
+    }
+    IosNoJitBridge.OnGameUpdateException(new InvalidOperationException("fixture update failure"));
+    IosNoJitBridge.OnGameUpdateException(new InvalidOperationException("fixture update failure"));
+    try
+    {
+        IosNoJitBridge.OnGameUpdateException(new InvalidOperationException("fixture update failure"));
+        throw new Exception("Persistent startup failure did not escape");
+    }
+    catch (InvalidOperationException ex) when (ex.Message == "fixture update failure") { }
+    IosNoJitBridge.OnDeferredLoadBeginning();
+    IosNoJitBridge.OnDeferredLoadStep(true);
+    IosNoJitBridge.OnDeferredLoadStep(false);
+    IosNoJitBridge.OnGameUpdateSucceeded();
+    IosNoJitBridge.OnGameUpdateException(new InvalidOperationException("fixture transient failure"));
+    Console.WriteLine("PASS startup update exception reporting and escape, post-start recovery");
     var patched = new AssemblyLoadContext("prepared-hook", isCollectible: true);
     var libraries = Path.Combine(Path.GetDirectoryName(source)!, "Libraries");
     patched.Resolving += (context, name) =>

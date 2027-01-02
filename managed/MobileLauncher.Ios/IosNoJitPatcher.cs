@@ -19,7 +19,7 @@ public sealed record NoJitPatchResult(
 /// </summary>
 public static class IosNoJitPatcher
 {
-    private const string PatcherVersion = "tml-ios-nojit-v6";
+    private const string PatcherVersion = "tml-ios-nojit-v7";
     public const string ManaCostTarget = "Terraria.Player::GetManaCost(Terraria.Item)";
     private const string DetourError =
         "Runtime detours are unavailable on iOS in No-JIT (interpreter) mode. Enable JIT (StikDebug/TrollStore) to use this mod.";
@@ -196,6 +196,12 @@ public static class IosNoJitPatcher
                 Instruction.Create(OpCodes.Ret));
             count++;
         }
+
+        // Terraria.Main.Update silently catches every DoUpdate exception. On
+        // interpreter startup that can leave a presenting but permanently black
+        // window. Preserve normal recovery after startup, but report failures
+        // and return control to the launcher if startup repeatedly fails.
+        count += PatchStartupUpdateFailure(mod);
 
         // 1. No-op desktop/detour initialization hooks.
         count += RewriteNoOp(mod, "Terraria.ModLoader.Engine.LoggingHooks", "Init");
@@ -543,6 +549,51 @@ public static class IosNoJitPatcher
         }
 
         return count;
+    }
+
+    private static int PatchStartupUpdateFailure(ModuleDefinition mod)
+    {
+        var update = TryGetMethod(mod, "Terraria.Main", "Update", parameterCount: 1)
+            ?? throw new NotSupportedException("Missing Terraria.Main.Update.");
+        if (!update.HasBody) throw new NotSupportedException("Main.Update has no body.");
+        var handlers = update.Body.ExceptionHandlers.Where(h =>
+            h.HandlerType == ExceptionHandlerType.Catch && h.CatchType?.FullName == "System.Exception").ToArray();
+        var call = update.Body.Instructions.SingleOrDefault(i =>
+            i.OpCode == OpCodes.Call && i.Operand is MethodReference m &&
+            m.DeclaringType.FullName == "Terraria.Main" && m.Name == "DoUpdate");
+        if (handlers.Length != 1 || call is null || handlers[0].HandlerStart.OpCode != OpCodes.Pop ||
+            handlers[0].TryEnd != handlers[0].HandlerStart)
+            throw new NotSupportedException("Unrecognized Main.Update exception handler.");
+
+        ExpandShortBranches(update.Body);
+        var handler = handlers[0];
+        var oldStart = handler.HandlerStart;
+        var il = update.Body.GetILProcessor();
+        var duplicate = Instruction.Create(OpCodes.Dup);
+        il.InsertBefore(oldStart, duplicate);
+        il.InsertAfter(duplicate, Instruction.Create(OpCodes.Call,
+            ImportBridgeMethod(mod, nameof(IosNoJitBridge.OnGameUpdateException))));
+        handler.TryEnd = duplicate;
+        handler.HandlerStart = duplicate;
+        il.InsertAfter(call, Instruction.Create(OpCodes.Call,
+            ImportBridgeMethod(mod, nameof(IosNoJitBridge.OnGameUpdateSucceeded))));
+        var tick = TryGetMethod(mod, "Terraria.Main", "TickLoadProcess", parameterCount: 0)
+            ?? throw new NotSupportedException("Missing Terraria.Main.TickLoadProcess.");
+        var moveNext = tick.Body.Instructions.SingleOrDefault(i =>
+            i.OpCode == OpCodes.Callvirt && i.Operand is MethodReference m &&
+            m.DeclaringType.FullName == "System.Collections.IEnumerator" && m.Name == "MoveNext");
+        if (moveNext is null || tick.Body.ExceptionHandlers.Count != 0)
+            throw new NotSupportedException("Unrecognized deferred load loop.");
+        ExpandShortBranches(tick.Body);
+        var tickIl = tick.Body.GetILProcessor();
+        // Keep the enumerator and returned bool on the evaluation stack.
+        tickIl.InsertBefore(moveNext, Instruction.Create(OpCodes.Call,
+            ImportBridgeMethod(mod, nameof(IosNoJitBridge.OnDeferredLoadBeginning))));
+        var dupResult = Instruction.Create(OpCodes.Dup);
+        tickIl.InsertAfter(moveNext, dupResult);
+        tickIl.InsertAfter(dupResult, Instruction.Create(OpCodes.Call,
+            ImportBridgeMethod(mod, nameof(IosNoJitBridge.OnDeferredLoadStep))));
+        return 2;
     }
 
     internal static int PatchReLogicModule(ModuleDefinition mod)

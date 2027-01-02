@@ -55,6 +55,10 @@ public static class IosNoJitBridge
     private static int _lastTouchScene = -2;
     private static bool _lastWritingText;
     private static bool _nativeOverlayUnavailable;
+    private static bool _gameUpdateStarted;
+    private static bool _deferredLoadComplete;
+    private static int _deferredLoadSteps;
+    private static int _consecutiveUpdateFailures;
 
     public static void Configure(
         string contentRoot,
@@ -85,6 +89,10 @@ public static class IosNoJitBridge
         _pumpFrameCounter = 0;
         _lastTouchScene = -2;
         _lastWritingText = false;
+        _gameUpdateStarted = false;
+        _deferredLoadComplete = false;
+        _deferredLoadSteps = 0;
+        _consecutiveUpdateFailures = 0;
     }
 
     public static void SetHideStartupStatus(Action? hideStartupStatus)
@@ -406,6 +414,40 @@ public static class IosNoJitBridge
         {
             Console.WriteLine($"[iOS WorldMem] OnBeforeClearWorld skipped: {ex.Message}");
         }
+    }
+
+    // Main.Update normally swallows exceptions. Retain a usable diagnostic
+    // and escape a persistent startup failure instead of presenting black
+    // frames forever. Later transient update errors retain Terraria's policy.
+    public static void OnDeferredLoadBeginning()
+    {
+        int step = ++_deferredLoadSteps;
+        if (step <= 2) Console.WriteLine($"[iOS game load] Deferred step {step} starting");
+    }
+
+    public static void OnDeferredLoadStep(bool hasMore)
+    {
+        if (!hasMore && !_deferredLoadComplete)
+        {
+            _deferredLoadComplete = true;
+            Console.WriteLine($"[iOS game load] Deferred content complete after {_deferredLoadSteps} steps");
+        }
+    }
+
+    public static void OnGameUpdateSucceeded()
+    {
+        // A successful update during the splash is not a completed startup.
+        _gameUpdateStarted = _deferredLoadComplete;
+        _consecutiveUpdateFailures = 0;
+    }
+
+    public static void OnGameUpdateException(Exception exception)
+    {
+        int failures = ++_consecutiveUpdateFailures;
+        if (failures == 1)
+            Console.Error.WriteLine($"[iOS game update] {exception}");
+        if (!_gameUpdateStarted && failures >= 3)
+            ExceptionDispatchInfo.Capture(exception).Throw();
     }
 
     public static void RequestImeVisible() => SetImeVisible(true);
