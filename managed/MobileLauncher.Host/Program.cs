@@ -11,7 +11,7 @@ var isIos = OperatingSystem.IsIOS() ||
     !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("TML_IOS"));
 var isAndroid = OperatingSystem.IsAndroid() ||
     !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("ANDROID_ROOT"));
-var isSelfTest = isIos && args.Contains("--ios-selftest", StringComparer.Ordinal);
+var isSelfTest = isIos && args is ["--ios-selftest"];
 bool IsNoJitMode()
 {
     if (!isIos) return false;
@@ -39,7 +39,7 @@ if (isIos && !Directory.Exists(compatibilityRoot))
 }
 
 Environment.SetEnvironmentVariable("MONOMOD_PATH", compatibilityRoot);
-AssemblyLoadContext.Default.Resolving += (_, name) =>
+Assembly? ResolveCompatibility(AssemblyLoadContext context, AssemblyName name)
 {
     // When iOS Cecil pre-patching is active, let GameAssemblyResolver serve the Cecil-patched
     // MonoMod.RuntimeDetour.dll from cache before falling back to MonoMod.iOS.
@@ -51,86 +51,106 @@ AssemblyLoadContext.Default.Resolving += (_, name) =>
 
     var path = Path.Combine(compatibilityRoot, name.Name + ".dll");
     return File.Exists(path) ? AssemblyLoadContext.Default.LoadFromAssemblyPath(path) : null;
-};
+}
 
-Assembly? iosAssembly = null;
+AssemblyLoadContext.Default.Resolving += ResolveCompatibility;
 try
 {
-    if (isIos)
+    return RunHost(args);
+}
+finally
+{
+    // A self-test and a game share the default context. The self-test must
+    // never resolve the unpatched RuntimeDetour for the subsequent game.
+    AssemblyLoadContext.Default.Resolving -= ResolveCompatibility;
+}
+
+int RunHost(string[] launchArgs)
+{
+    Assembly? iosAssembly = null;
+    try
     {
-        var iosPath = Path.Combine(AppContext.BaseDirectory, "MobileLauncher.Ios.dll");
-        if (File.Exists(iosPath))
+        if (isIos)
         {
-            iosAssembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(iosPath);
-            iosAssembly.GetType("MobileLauncher.Ios.IosPlatformSetup", throwOnError: true)!
-                .GetMethod("Initialize", BindingFlags.Public | BindingFlags.Static)!
+            var iosPath = Path.Combine(AppContext.BaseDirectory, "MobileLauncher.Ios.dll");
+            if (File.Exists(iosPath))
+            {
+                iosAssembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(iosPath);
+                iosAssembly.GetType("MobileLauncher.Ios.IosPlatformSetup", throwOnError: true)!
+                    .GetMethod("Initialize", BindingFlags.Public | BindingFlags.Static)!
+                    .Invoke(null, null);
+            }
+        }
+
+        if (isSelfTest)
+        {
+            if (iosAssembly is null)
+            {
+                Console.Error.WriteLine("[MobileLauncher.Host] MobileLauncher.Ios.dll is missing.");
+                return 2;
+            }
+
+            var selfTestResult = iosAssembly.GetType("MobileLauncher.Ios.IosSelfTest", throwOnError: true)!
+                .GetMethod("Run", BindingFlags.Public | BindingFlags.Static)!
                 .Invoke(null, null);
+            return selfTestResult is int code ? code : 0;
         }
     }
-
-    if (isIos && args.Contains("--ios-selftest", StringComparer.Ordinal))
+    catch (Exception exception)
     {
-        if (iosAssembly is null)
+        Console.Error.WriteLine($"iOS platform setup / self-test failed: {exception}");
+        return 1;
+    }
+
+    IAndroidBridge? bridge = null;
+    try
+    {
+        if (isIos)
         {
-            Console.Error.WriteLine("[MobileLauncher.Host] MobileLauncher.Ios.dll is missing.");
-            return 2;
+            launchArgs = IosLaunchRequest.Apply(launchArgs);
+            Console.WriteLine("[MobileLauncher.Host] Received game paths from native launch arguments");
+        }
+        var assemblyPath = Environment.GetEnvironmentVariable("TML_TMODLOADER_ASSEMBLY")
+            ?? throw new InvalidOperationException("No imported tModLoader package was selected.");
+        var contentRoot = Environment.GetEnvironmentVariable("TML_ANDROID_CONTENT")
+            ?? throw new InvalidOperationException("No imported Terraria Content directory was selected.");
+
+        if (isIos) Console.WriteLine("[MobileLauncher.Host] Creating native bridge");
+        bridge = (isAndroid || isIos)
+            ? new JniAndroidBridge(gameRoot, cacheRoot)
+            : new NullAndroidBridge(gameRoot, cacheRoot);
+
+        if (!File.Exists(assemblyPath) || !Directory.Exists(Path.Combine(contentRoot, "Images")))
+        {
+            throw new InvalidOperationException("The imported tModLoader or Terraria package is incomplete.");
         }
 
-        var selfTestResult = iosAssembly.GetType("MobileLauncher.Ios.IosSelfTest", throwOnError: true)!
-            .GetMethod("Run", BindingFlags.Public | BindingFlags.Static)!
-            .Invoke(null, null);
-        return selfTestResult is int code ? code : 0;
+        if (isIos)
+        {
+            Console.WriteLine("[MobileLauncher.Host] Checking tModLoader and FNA");
+            IosGamePreflight.ValidateRelease(assemblyPath);
+            Console.WriteLine("[MobileLauncher.Host] Checking Terraria executable and content");
+            IosGamePreflight.ValidateContent(contentRoot);
+        }
+
+        bool noJit = IsNoJitMode();
+        bool cecilPatch = UseIosCecilPatcher();
+        var gcInfo = GC.GetGCMemoryInfo();
+        Console.WriteLine(
+            $"[MobileLauncher.Host] Launching game: assembly={assemblyPath}, content={contentRoot}, " +
+            $"noJit={noJit}, cecilPatch={cecilPatch}, gcAvailMiB={gcInfo.TotalAvailableMemoryBytes / (1024 * 1024)}, " +
+            $"gcHardLimit={Environment.GetEnvironmentVariable("DOTNET_GCHeapHardLimit") ?? "<auto>"}");
+        Console.Out.Flush();
+        bridge.SetStartupStatus(
+            "正在进入游戏",
+            noJit ? "正在准备无 JIT 补丁缓存并加载 tModLoader…" : "正在加载 tModLoader (RyuJIT)，等待游戏画面…",
+            -1);
+        return new MobileLauncher.Bootstrap.GameBootstrap(bridge).LaunchManagedGame(assemblyPath, launchArgs);
     }
-}
-catch (Exception exception)
-{
-    Console.Error.WriteLine($"iOS platform setup / self-test failed: {exception}");
-    return 1;
-}
-
-var assemblyPath = Environment.GetEnvironmentVariable("TML_TMODLOADER_ASSEMBLY")
-    ?? throw new InvalidOperationException("No imported tModLoader package was selected.");
-var contentRoot = Environment.GetEnvironmentVariable("TML_ANDROID_CONTENT")
-    ?? throw new InvalidOperationException("No imported Terraria Content directory was selected.");
-
-IAndroidBridge? bridge = null;
-try
-{
-    if (isIos) Console.WriteLine("[MobileLauncher.Host] Creating native bridge");
-    bridge = (isAndroid || isIos)
-        ? new JniAndroidBridge(gameRoot, cacheRoot)
-        : new NullAndroidBridge(gameRoot, cacheRoot);
-
-    if (!File.Exists(assemblyPath) || !Directory.Exists(Path.Combine(contentRoot, "Images")))
+    catch (Exception exception)
     {
-        throw new InvalidOperationException("The imported tModLoader or Terraria package is incomplete.");
+        Console.Error.WriteLine($"Imported tModLoader startup failed: {exception}");
+        bridge?.SetStartupStatus("Startup failed", exception.ToString(), 0);
+        return 1;
     }
-
-    if (isIos)
-    {
-        Console.WriteLine("[MobileLauncher.Host] Checking tModLoader and FNA");
-        IosGamePreflight.ValidateRelease(assemblyPath);
-        Console.WriteLine("[MobileLauncher.Host] Checking Terraria executable and content");
-        IosGamePreflight.ValidateContent(contentRoot);
-    }
-
-    bool noJit = IsNoJitMode();
-    bool cecilPatch = UseIosCecilPatcher();
-    var gcInfo = GC.GetGCMemoryInfo();
-    Console.WriteLine(
-        $"[MobileLauncher.Host] Launching game: assembly={assemblyPath}, content={contentRoot}, " +
-        $"noJit={noJit}, cecilPatch={cecilPatch}, gcAvailMiB={gcInfo.TotalAvailableMemoryBytes / (1024 * 1024)}, " +
-        $"gcHardLimit={Environment.GetEnvironmentVariable("DOTNET_GCHeapHardLimit") ?? "<auto>"}");
-    Console.Out.Flush();
-    bridge.SetStartupStatus(
-        "正在进入游戏",
-        noJit ? "正在准备无 JIT 补丁缓存并加载 tModLoader…" : "正在加载 tModLoader (RyuJIT)，等待游戏画面…",
-        -1);
-    return new MobileLauncher.Bootstrap.GameBootstrap(bridge).LaunchManagedGame(assemblyPath, args);
-}
-catch (Exception exception)
-{
-    Console.Error.WriteLine($"Imported tModLoader startup failed: {exception}");
-    bridge?.SetStartupStatus("Startup failed", exception.ToString(), 0);
-    return 1;
 }

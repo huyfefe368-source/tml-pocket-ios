@@ -5,6 +5,27 @@ using System.Runtime.Loader;
 using MobileLauncher.Ios;
 using Mono.Cecil;
 
+if (args is ["--warm"])
+{
+    Environment.SetEnvironmentVariable("TML_TMODLOADER_ASSEMBLY", "stale");
+    Environment.SetEnvironmentVariable("TML_ANDROID_CONTENT", null);
+    return;
+}
+if (args is ["--ios-game-v1", ..])
+{
+    if (Environment.GetEnvironmentVariable("TML_TMODLOADER_ASSEMBLY") != "stale")
+        throw new Exception("Expected warmed managed environment");
+    var forwarded = IosLaunchRequest.Apply(args);
+    if (forwarded is not ["-savedirectory", "/Save Dir", "-tmlsavedirectory", "/Save Dir/Mods", _] ||
+        Environment.GetEnvironmentVariable("TML_TMODLOADER_ASSEMBLY") != args[1] ||
+        Environment.GetEnvironmentVariable("TML_ANDROID_CONTENT") != "/Game Files/Thế giới/Content" ||
+        Environment.GetEnvironmentVariable("TML_ANDROID_TERRARIA_ROOT") != "/Game Files/Thế giới" ||
+        Environment.GetEnvironmentVariable("TML_RENDER_RESOLUTION_PERCENT") != "65")
+        throw new Exception("Game paths or arguments lost on warm launch");
+    args = [args[1], forwarded[^1]];
+    Console.WriteLine("PASS warm CoreCLR launch, Unicode paths, render scale and save arguments");
+}
+
 Console.WriteLine($"Hello from {RuntimeInformation.FrameworkDescription} {RuntimeInformation.ProcessArchitecture}");
 if (GetPid() != Environment.ProcessId) throw new Exception("Native process ID mismatch");
 Console.WriteLine("PASS libc P/Invoke");

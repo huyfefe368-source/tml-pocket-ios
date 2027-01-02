@@ -78,3 +78,11 @@ Build 13 was still compiling its device package at the time of the audit. This c
 ## HynisJE review after build 14
 
 Based on fe91459. See UPSTREAM_AUDIT.md for the JVM and Metal comparison. Updated debugger and managed execution diagnostics, FNA3D log forwarding, buffer checks and scaled dimensions. Linux run-linux.sh passed for 12 size cases including the 2688×1242 display at 65% (1748×808), MSL translation, input/audio and desktop .NET 11 mod tests. Device JIT, drawable and presentation remain unverified. Start in Auto with debugger attached and check the driver, drawable, backbuffer and readback log lines. The build 12 instruction fault predates SDL startup.
+
+## Build 15 iPhone follow-up
+
+iOS 18.6.2, Interpreter with CS_DEBUGGED set. The fresh Self-Test passed with zero failures, dynCodeCompiled=False, UIKit/CoreAudio, managed hook chain, FAudio, SDLGPU with Metal requested and successful red/cyan readback. The hidden drawable was 414×896 and the backbuffer 640×360. The unprepared-hook rejection was an intentional negative test. RyuJIT and onscreen gameplay are still unverified.
+
+The separate game attempt entered an already initialized runtime and failed before preflight with an unhandled missing tModLoader selection despite valid-looking native paths. Native environment changes can be stale in the managed process. Added a per-call --ios-game-v1 header for the DLL, content and render settings. The managed host updates its own environment, forwards only game arguments, catches missing selection and unregisters each invocation's compatibility resolver. No import, save or verification rules changed.
+
+Linux bash ios/tests/run-linux.sh passed. The native probe calls the same .NET 11 runtime twice, seeding a stale selection and checking the second invocation with Unicode paths, scale and both save arguments. Release checks, Cecil patching and PocketProbe also passed. On device run Interpreter Self-Test and then Play without restarting. Look for Received game paths from native launch arguments, content checks and the four bootstrap stages.

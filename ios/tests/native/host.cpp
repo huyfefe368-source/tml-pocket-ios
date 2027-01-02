@@ -37,9 +37,17 @@ int main(int argc, char** argv) {
     if (!ensure_coreclr_initialized(bundle, 0)) return 5;
     if (check_runtime_mode(3) || !check_runtime_mode(0)) return 6;
     const std::string probe = bundle + "/launcher/Runtime.dll";
-    const char* args[] = {argv[3], argv[4]};
+    const char* warm[] = {"--warm"};
+    unsigned int warmCode = 1;
+    if (g_execute_assembly(g_host_handle, g_domain_id, 1, warm, probe.c_str(), &warmCode) != 0 || warmCode != 0)
+        return 13;
+    setenv("TML_RENDER_RESOLUTION_PERCENT", "65", 1);
+    auto values = game_arguments(argv[3], "/Game Files/Thế giới/Content", "/Save Dir", "/Save Dir/Mods");
+    values.push_back(argv[4]);
+    std::vector<const char*> args;
+    for (const auto& value : values) args.push_back(value.c_str());
     unsigned int code = 1;
-    int hr = g_execute_assembly(g_host_handle, g_domain_id, 2, args, probe.c_str(), &code);
+    int hr = g_execute_assembly(g_host_handle, g_domain_id, static_cast<int>(args.size()), args.data(), probe.c_str(), &code);
     fprintf(stderr, "coreclr_execute_assembly hr=%d code=%u\n", hr, code);
     return hr == 0 && code == 0 ? 0 : 7;
 }

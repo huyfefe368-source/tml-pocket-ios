@@ -421,7 +421,19 @@ void configure_common_env(
     }
 }
 
-int execute_host(const std::string& app_bundle_dir, std::vector<const char*>& args, int interp_mode) {
+// Native setenv changes may be invisible to .NET after a self-test. Pass a
+// complete, owned launch header each time, before the game's own arguments.
+std::vector<std::string> game_arguments(const char* assembly, const char* content,
+                                        const std::string& saves, const std::string& profile) {
+    const char* scale = getenv("TML_RENDER_RESOLUTION_PERCENT");
+    const char* fixed = getenv("TML_FIXED_2400_1080");
+    return {"--ios-game-v1", assembly, content, scale ? scale : "100", fixed ? fixed : "0",
+            "-savedirectory", saves, "-tmlsavedirectory", profile};
+}
+
+int execute_host(const std::string& app_bundle_dir, const std::vector<std::string>& values, int interp_mode) {
+    std::vector<const char*> args;
+    for (const auto& value : values) args.push_back(value.c_str());
     if (!ensure_coreclr_initialized(app_bundle_dir, interp_mode)) {
         return -1;
     }
@@ -473,8 +485,7 @@ __attribute__((visibility("default"))) int tml_ios_run_selftest(
     configure_common_env(app_bundle_dir, docs_dir, cache_dir, effective_interp);
     chdir(docs_dir);
 
-    std::vector<const char*> args = {"--ios-selftest"};
-    return execute_host(app_bundle_dir, args, effective_interp);
+    return execute_host(app_bundle_dir, {"--ios-selftest"}, effective_interp);
 }
 
 __attribute__((visibility("default"))) int tml_ios_launch_game(
@@ -528,10 +539,7 @@ __attribute__((visibility("default"))) int tml_ios_launch_game(
             return -1;
         }
     }
-    std::vector<const char*> args = {
-        "-savedirectory", save_dir.c_str(), "-tmlsavedirectory", profile.c_str()
-    };
-
+    auto args = game_arguments(tml_assembly_path, terraria_content_dir, save_dir, profile);
     return execute_host(app_bundle_dir, args, effective_interp);
 }
 
