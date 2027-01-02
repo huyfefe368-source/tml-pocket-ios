@@ -25,7 +25,7 @@
      return pImageTemplate;
  #elif defined(TARGET_X86)
      return NULL; // X86 doesn't support high performance relative addressing, which makes the template system not work
-@@ -536,6 +547,88 @@
+@@ -536,6 +547,91 @@
  #endif
  }
 
@@ -48,21 +48,24 @@
 +    using Log = void (*)(int, const char*);
 +    static auto log = reinterpret_cast<Log>(dlsym(RTLD_DEFAULT, "tml_pocket_managed_log"));
 +    static unsigned samples = 0;
-+    if (log && (__atomic_fetch_add(&samples, 1u, __ATOMIC_RELAXED) < 16 || !executable))
++    if (log && (__atomic_fetch_add(&samples, 1u, __ATOMIC_RELAXED) < 16 || !executable || result != 0))
 +    {
 +        char message[240];
 +        snprintf(message, sizeof(message),
 +                 "[CoreCLR thunk] %s result=%d query=%d size=%zu prot=%d max=%d executable=%d",
 +                 stage, result, query, size, info.protection, info.max_protection, executable ? 1 : 0);
-+        log(executable ? 4 : 6, message);
++        log(executable && result == 0 ? 4 : 6, message);
 +    }
 +    return executable;
 +}
 +
 +// minipal is configured before CoreCLR's feature definitions are applied.
-+bool CheckIosJitThunkMapping(void* address, size_t size)
++bool FinalizeIosJitThunkPage(void* address, size_t size)
 +{
-+    return CheckThunkMapping(reinterpret_cast<vm_address_t>(address), size, "JIT heap", 0);
++    // Thunks are immutable once generated. Only the adjacent data page needs writes.
++    int error = mprotect(address, size, PROT_READ | PROT_EXEC) == 0 ? 0 : errno;
++    bool executable = CheckThunkMapping(reinterpret_cast<vm_address_t>(address), size, "JIT heap RX", error);
++    return error == 0 && executable;
 +}
 +
 +// Use the installed image's signed, executable bytes. The following page remains
@@ -114,7 +117,7 @@
  void* VMToOSInterface::AllocateThunksFromTemplate(void* pTemplate, size_t templateSize, void* pStartSpecification, void (*dataPageGenerator)(uint8_t* pageBase, size_t size))
  {
  #ifdef TARGET_APPLE
-@@ -568,7 +661,15 @@
+@@ -568,7 +664,15 @@
              mach_task_self(), (vm_address_t)pTemplate, FALSE, &prot, &max_prot, VM_INHERIT_SHARE);
      } while (ret == KERN_ABORTED);
 
@@ -137,22 +140,44 @@
  #ifndef DACCESS_COMPILE
 
 +#if defined(TARGET_IOS) && defined(FEATURE_DYNAMIC_CODE_COMPILED)
-+bool CheckIosJitThunkMapping(void* address, size_t size);
++bool FinalizeIosJitThunkPage(void* address, size_t size);
 +#endif
 +
  BOOL UnlockedInterleavedLoaderHeap::CommitPages(void* pData, size_t dwSizeToCommitPart)
  {
      _ASSERTE(m_pConfig->Template == NULL); // This path should only be used for LoaderHeaps which use the standard ExecutableAllocator functions
-@@ -124,6 +128,12 @@
+@@ -119,7 +123,12 @@
+
+     // Commit first set of pages, since it will contain the LoaderHeapBlock
+     {
++#if defined(TARGET_IOS) && defined(FEATURE_DYNAMIC_CODE_COMPILED)
++        // The writer must finish before this code page is published as RX.
++        void *pTemp = ExecutableAllocator::Instance()->Commit(pData, dwSizeToCommitPart, FALSE);
++#else
+         void *pTemp = ExecutableAllocator::Instance()->Commit(pData, dwSizeToCommitPart, IsExecutable());
++#endif
+         if (pTemp == NULL)
          {
              return FALSE;
-         }
-+#if defined(TARGET_IOS) && defined(FEATURE_DYNAMIC_CODE_COMPILED)
-+        if (IsExecutable() && !CheckIosJitThunkMapping(pTemp, dwSizeToCommitPart))
-+        {
-+            return FALSE;
-+        }
-+#endif
-     }
+@@ -128,9 +137,17 @@
 
      _ASSERTE(dwSizeToCommitPart == GetStubCodePageSize());
+
+-    ExecutableWriterHolder<BYTE> codePageWriterHolder((BYTE*)pData, dwSizeToCommitPart, ExecutableAllocator::DoNotAddToCache);
+-    m_pConfig->CodePageGenerator(codePageWriterHolder.GetRW(), (BYTE*)pData, dwSizeToCommitPart);
+-    FlushInstructionCache(GetCurrentProcess(), pData, dwSizeToCommitPart);
+-
++    {
++        ExecutableWriterHolder<BYTE> codePageWriterHolder((BYTE*)pData, dwSizeToCommitPart, ExecutableAllocator::DoNotAddToCache);
++        m_pConfig->CodePageGenerator(codePageWriterHolder.GetRW(), (BYTE*)pData, dwSizeToCommitPart);
++        FlushInstructionCache(GetCurrentProcess(), pData, dwSizeToCommitPart);
++    }
++
++#if defined(TARGET_IOS) && defined(FEATURE_DYNAMIC_CODE_COMPILED)
++    if (!FinalizeIosJitThunkPage(pData, dwSizeToCommitPart))
++    {
++        return FALSE;
++    }
++#endif
+     return TRUE;
+ }
